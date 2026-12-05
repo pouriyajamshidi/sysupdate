@@ -489,7 +489,7 @@ check_image() {
 
     if [[ -z $remote ]]; then
         echo "could not check"
-    elif docker image inspect --format '{{join .RepoDigests " "}}' "$1" | grep -qF "$remote"; then
+    elif grep -qF "$remote" < <(docker image inspect --format '{{join .RepoDigests " "}}' "$1"); then
         echo "up to date"
     else
         echo "newer image out under the same tag"
@@ -724,7 +724,7 @@ check_dkms() {
     # Lines look like "nvidia/580.95, 6.8.0-45-generic, x86_64: installed"
     # (older dkms: "nvidia, 580.95, ...")
     while read -r module; do
-        if ! grep -F ", $kernel," <<<"$status" | grep -E "^${module}[/,]" | grep -q ': installed'; then
+        if ! grep -q ': installed' < <(grep -F ", $kernel," <<<"$status" | grep -E "^${module}[/,]"); then
             missing+=("$module")
         fi
     done < <(awk -F'[/,]' 'NF {print $1}' <<<"$status" | sort -u)
