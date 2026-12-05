@@ -101,10 +101,17 @@ sudo sysupdate --upgrade-images
 ```
 
 ```text
+Upgrade grafana/grafana:12.1.0 to 12.3.2 for grafana in monitoring? [y/N]
 Pull the newer debian:bookworm-slim and recreate builder in tools? [y/N]
 ```
 
-When a newer image is out under the same tag, it pulls it and recreates the Docker Compose services that use it, with the same `docker compose` command you would run in that project. Containers not started by Docker Compose are skipped, since Docker can't make them again with the same options.
+It only upgrades Docker Compose services, using the same `docker compose` command you would run in that project:
+
+- When a newer version is out in the same major, like 12.1.0 to 12.3.2, it changes the tag in the compose file, then pulls the image and recreates the services. If that fails, the compose file is put back and the old version started again. If the tag is not written out in the compose file, for example because it comes from an `.env` file, you are told to change it by hand.
+- When a newer image is out under the same tag, like `latest`, it pulls it and recreates the services.
+- A new major version, like 12 to 13, is only shown and never upgraded, since it can need manual steps.
+
+Containers not started by Docker Compose are skipped, since Docker can't make them again with the same options.
 
 ## What it does
 

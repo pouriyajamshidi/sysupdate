@@ -319,6 +319,8 @@ tag_shape() {
 
 # Picks the newest of the given tags, both in the same major version as
 # the tag we have and overall. Fails if we already have the newest.
+# A newer tag in the same major is also given on a second line, for
+# upgrade_images. A new major is only shown, since it can break things.
 newer_tags() {
     local tag=$1 tags major same newest
 
@@ -329,8 +331,10 @@ newer_tags() {
 
     if [[ $same != "$tag" && $newest != "$same" ]]; then
         echo "$tag -> $same ($newest also out)"
+        echo "tag $same"
     elif [[ $same != "$tag" ]]; then
         echo "$tag -> $same"
+        echo "tag $same"
     elif [[ $newest != "$tag" ]]; then
         echo "up to date ($newest also out)"
     else
@@ -484,11 +488,45 @@ ask() {
     [[ $answer == [yY]* ]]
 }
 
+# Puts the new tag on the image in the compose files, saving a copy of
+# each file it changes in the backups folder. Files are written in place,
+# so they keep their owner and permissions. Fails if the image is not
+# written out in any of them, like when its tag comes from an .env file.
+set_image_tag() {
+    local name=$1 tag=$2 backups=$3 files=("${@:4}") escaped pattern i found=1
+
+    # The image may be written with docker.io/ or docker.io/library/ in front
+    escaped=${name//./\\.}
+    pattern="(^|[[:space:]\"'])((docker\\.io/)?(library/)?)$escaped([[:space:]\"'#]|\$)"
+
+    for i in "${!files[@]}"; do
+        if grep -qE "$pattern" "${files[i]}"; then
+            cp "${files[i]}" "$backups/$i"
+            sed -E "s,$pattern,\\1\\2${name%:*}:$tag\\5,g" "$backups/$i" >"${files[i]}"
+            found=0
+        fi
+    done
+
+    return $found
+}
+
+restore_files() {
+    local backups=$1 files=("${@:2}") i
+
+    for i in "${!files[@]}"; do
+        if [[ -f $backups/$i ]]; then
+            cat "$backups/$i" >"${files[i]}"
+        fi
+    done
+}
+
 # Upgrades the services of one compose project that use the image. Compose
 # labels each container with its project, files and folder, so we can run
-# the same compose command you would.
+# the same compose command you would. For a new tag, the compose files are
+# changed first, and put back if the upgrade fails.
 upgrade_project() {
     local name=$1 action=$2 project=$3 services files workdir file compose
+    local tag="" backups
 
     mapfile -t services < <(awk -F '|' -v n="$name" -v p="$project" \
         '$1 == n && $6 == p {print $7}' <<<"$docker_containers" | sort -u)
@@ -505,10 +543,31 @@ upgrade_project() {
         compose+=(-f "$file")
     done
 
-    ask "Pull the newer $name and recreate ${services[*]} in $project?" || return 0
+    if [[ $action == "tag "* ]]; then
+        tag=${action#tag }
+        ask "Upgrade $name to $tag for ${services[*]} in $project?" || return 0
+    else
+        ask "Pull the newer $name and recreate ${services[*]} in $project?" || return 0
+    fi
 
-    step "Pulling $name for $project" "${compose[@]}" pull "${services[@]}" &&
-        step "Recreating ${services[*]} in $project" "${compose[@]}" up -d "${services[@]}"
+    backups=$(mktemp -d)
+
+    if [[ -n $tag ]] && ! set_image_tag "$name" "$tag" "$backups" "${files[@]}"; then
+        warn "Could not find $name in ${files[*]}, change it by hand"
+        rm -rf "$backups"
+        return 0
+    fi
+
+    if ! step "Pulling ${name%:*}:${tag:-${name##*:}} for $project" "${compose[@]}" pull "${services[@]}" ||
+        ! step "Recreating ${services[*]} in $project" "${compose[@]}" up -d "${services[@]}"; then
+        if [[ -n $tag ]]; then
+            restore_files "$backups" "${files[@]}"
+            step "Going back to $name for ${services[*]} in $project" \
+                "${compose[@]}" up -d "${services[@]}"
+        fi
+    fi
+
+    rm -rf "$backups"
 }
 
 # Offers to upgrade what uses the images that have a newer version out.
