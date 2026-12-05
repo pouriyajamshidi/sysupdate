@@ -27,6 +27,7 @@ clean_docker=0
 clean_docker_volumes=0
 check_docker_images=0
 upgrade_docker_images=0
+assume_yes=0
 docker_containers=""
 image_upgrades=()
 
@@ -40,6 +41,25 @@ warn() {
 
 rule() {
     printf '%s%s%s\n' "$green" "$(printf '=%.0s' {1..70})" "$nocolor"
+}
+
+# Asks a yes or no question. With --yes the answer is always yes. With no
+# terminal to ask, like when run from cron, the answer is no.
+ask() {
+    local answer
+
+    if ((assume_yes)); then
+        echo "$1 [y/N] y (--yes)"
+        return 0
+    fi
+
+    if [[ ! -t 0 ]]; then
+        echo "$1 [y/N] n (no terminal to ask, see --yes)"
+        return 1
+    fi
+
+    read -rp "$1 [y/N] " answer
+    [[ $answer == [yY]* ]]
 }
 
 step() {
@@ -66,15 +86,16 @@ Options:
                     nimble and v (default: $SUDO_USER)
   -n, --no-user     system packages only
   -d, --docker      prune stopped containers, dangling images, unused
-                    networks and the build cache
+                    networks and the build cache, asking first
       --docker-volumes
-                    the above, plus unused anonymous volumes
+                    the above, plus unused anonymous volumes, asking first
   -i, --images      show which Docker images have a newer version out,
                     and the containers using them (nothing is pulled
                     or restarted)
       --upgrade-images
                     the above, then offer to upgrade the Docker Compose
                     services that use them, asking before each one
+  -y, --yes         answer yes to every question, like when run from cron
   -v, --version     show the version
   -h, --help        show this help
 
@@ -321,12 +342,14 @@ docker_ready() {
 }
 
 prune_docker() {
-    step "Removing stopped containers" docker container prune -f
-    step "Removing dangling images" docker image prune -f
-    step "Removing unused networks" docker network prune -f
-    step "Trimming the build cache" docker builder prune -f
+    if ask "Remove stopped containers, dangling images, unused networks and the build cache?"; then
+        step "Removing stopped containers" docker container prune -f
+        step "Removing dangling images" docker image prune -f
+        step "Removing unused networks" docker network prune -f
+        step "Trimming the build cache" docker builder prune -f
+    fi
 
-    if ((clean_docker_volumes)); then
+    if ((clean_docker_volumes)) && ask "Remove unused anonymous volumes?"; then
         step "Removing unused anonymous volumes" docker volume prune -f
     fi
 }
@@ -589,13 +612,6 @@ check_images() {
     rm -rf "$results"
 }
 
-ask() {
-    local answer
-
-    read -rp "$1 [y/N] " answer
-    [[ $answer == [yY]* ]]
-}
-
 # Puts the new tag on the image in the compose files, saving a copy of
 # each file it changes in the backups folder. Files are written in place,
 # so they keep their owner and permissions. Fails if the image is not
@@ -681,7 +697,8 @@ upgrade_project() {
 # Offers to upgrade what uses the images that have a newer version out.
 # Only Docker Compose services are upgraded: a container started by hand
 # can't be made again with the same options. It asks before each one, so
-# with no one to ask, like when run from cron, it does nothing.
+# with no one to ask, like when run from cron, it does nothing unless
+# --yes is given.
 upgrade_images() {
     local upgrade name action projects project skipped container
 
@@ -689,8 +706,8 @@ upgrade_images() {
         return 0
     fi
 
-    if [[ ! -t 0 ]]; then
-        warn "Not upgrading images: there is no terminal to ask before each one"
+    if ((!assume_yes)) && [[ ! -t 0 ]]; then
+        warn "Not upgrading images: there is no terminal to ask before each one, see --yes"
         return 0
     fi
 
@@ -853,6 +870,10 @@ main() {
         --upgrade-images)
             check_docker_images=1
             upgrade_docker_images=1
+            shift
+            ;;
+        -y | --yes)
+            assume_yes=1
             shift
             ;;
         -v | --version)

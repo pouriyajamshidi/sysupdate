@@ -39,15 +39,16 @@ You can also make a `cron` job to run it at the time of your liking:
   -u, --user USER   also update USER's own toolchains (default: $SUDO_USER)
   -n, --no-user     system packages only
   -d, --docker      prune stopped containers, dangling images, unused
-                    networks and the build cache
+                    networks and the build cache, asking first
       --docker-volumes
-                    the above, plus unused anonymous volumes
+                    the above, plus unused anonymous volumes, asking first
   -i, --images      show which Docker images have a newer version out,
                     and the containers using them (nothing is pulled
                     or restarted)
       --upgrade-images
                     the above, then offer to upgrade the Docker Compose
                     services that use them, asking before each one
+  -y, --yes         answer yes to every question, like when run from cron
   -v, --version     show the version
   -h, --help        show this help
 ```
@@ -72,6 +73,8 @@ Docker cleanup is opt-in, because unlike the rest of the script it can throw awa
 sudo sysupdate --docker
 ```
 
+It asks before pruning. With `--yes` it does not ask, which is what you want from `cron`, where there is no one to answer and the answer is taken as no.
+
 `--docker` only removes what Docker itself considers reclaimable: stopped containers, dangling images, unused networks and the build cache. Volumes are behind their own flag since that is where data lives — `--docker-volumes` prunes unused *anonymous* volumes and leaves named ones alone. Note that Docker older than 23.0 also removed named volumes with that same command, so check your version before using it on an old host.
 
 To see which of your Docker images have a newer version out:
@@ -94,7 +97,7 @@ The registry comes from the image name, so Docker Hub, `ghcr.io`, `quay.io`, `ls
 
 Under each image you see the containers made from it and, for those started by Docker Compose, the compose file they came from, so you know where to bump the version. A container that still runs an older copy of its image, from before your last pull, is pointed out so you can recreate it. Nothing is pulled or restarted.
 
-To also upgrade, use `--upgrade-images`. It asks before each upgrade, so it only works from a terminal and does nothing when run from `cron`:
+To also upgrade, use `--upgrade-images`. It asks before each upgrade, so from `cron` it does nothing unless you add `--yes`:
 
 ```bash
 sudo sysupdate --upgrade-images
