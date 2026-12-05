@@ -3,7 +3,7 @@
 set -uo pipefail
 
 # The date of the last change, bump it with every change
-VERSION=2026.10.31
+VERSION=2026.12.05
 
 LOG_FILE=${SYSUPDATE_LOG:-/var/log/sysupdate.txt}
 JOURNAL_KEEP=${SYSUPDATE_JOURNAL_KEEP:-14d}
@@ -207,6 +207,79 @@ prune_docker() {
     if ((clean_docker_volumes)); then
         step "Removing unused anonymous volumes" docker volume prune -f
     fi
+}
+
+# Splits an image name like ghcr.io/owner/app:1.2 into image_registry,
+# image_repo and image_tag. A name with no registry host in front, like
+# grafana/grafana or nginx, lives on Docker Hub.
+parse_image() {
+    local image=${1%@*} first=${1%%/*}
+
+    image_tag=latest
+    if [[ ${image##*/} == *:* ]]; then
+        image_tag=${image##*:}
+        image=${image%:*}
+    fi
+
+    image_registry=docker.io
+    image_repo=$image
+    if [[ $image == */* && ($first == *.* || $first == *:* || $first == localhost) ]]; then
+        image_registry=$first
+        image_repo=${image#*/}
+    fi
+
+    if [[ $image_registry == docker.io || $image_registry == index.docker.io ]]; then
+        image_registry=registry-1.docker.io
+        if [[ $image_repo != */* ]]; then
+            image_repo=library/$image_repo
+        fi
+    fi
+}
+
+# Registries let anyone read public images with a short lived token.
+# Knocking on /v2/ without one tells us where to get it. Prints nothing
+# if the registry does not ask for a token at all.
+registry_token() {
+    local header realm service
+
+    header=$(curl -s -o /dev/null -D - --max-time 20 "https://$image_registry/v2/" |
+        tr -d '\r' | grep -i '^www-authenticate: bearer')
+    if [[ -z $header ]]; then
+        return 0
+    fi
+
+    realm=$(sed -nE 's/.*realm="([^"]+)".*/\1/p' <<<"$header")
+    service=$(sed -nE 's/.*service="?([^",]+)"?.*/\1/p' <<<"$header")
+
+    curl -fs --max-time 20 -G "$realm" \
+        --data-urlencode "service=$service" \
+        --data-urlencode "scope=repository:$image_repo:pull" |
+        sed -nE 's/.*"(access_)?token" *: *"([^"]+)".*/\2/p'
+}
+
+# Prints every tag of the image, one per line. Big repos send their tags
+# in pages, with a "link" header pointing to the next one.
+registry_tags() {
+    local token=$1 url="https://$image_registry/v2/$image_repo/tags/list?n=1000"
+    local out auth=() pages=0
+
+    if [[ -n $token ]]; then
+        auth=(-H "Authorization: Bearer $token")
+    fi
+
+    while [[ -n $url ]] && ((pages++ < 50)); do
+        out=$(curl -sL --max-time 30 -D - "${auth[@]}" "$url") || return 1
+        grep -q '"tags"' <<<"$out" || return 1
+
+        tr -d '\r\n ' <<<"$out" | grep -o '"tags":\[[^]]*\]' |
+            sed 's/^"tags":\[//; s/\]$//' | tr ',' '\n' | tr -d '"'
+
+        url=$(tr -d '\r' <<<"$out" | grep -i '^link:' |
+            sed -nE 's/.*<([^>]+)>.*rel="?next.*/\1/p')
+        if [[ -n $url && $url != http* ]]; then
+            url="https://$image_registry$url"
+        fi
+    done
 }
 
 # Kernel modules like the NVIDIA driver are built by DKMS for each kernel.
