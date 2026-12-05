@@ -100,8 +100,8 @@ sudo sysupdate --images
 ```
 
 ```text
-curlimages/curl:8.22.0    8.22.0 -> 8.23.0
-grafana/grafana:12.1.0    12.1.0 -> 12.3.2 (13.0.1 also out)
+curlimages/curl:8.22.0    8.22.0 → 8.23.0
+grafana/grafana:12.1.0    12.1.0 → 12.3.2 (13.0.1 also out)
     grafana (running) /opt/monitoring/compose.yml
 golang:1.27.4             up to date
 debian:bookworm-slim      newer image out under the same tag

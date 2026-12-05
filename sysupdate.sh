@@ -534,10 +534,10 @@ newer_tags() {
     newest=$(tail -n 1 <<<"$tags")
 
     if [[ $same != "$tag" && $newest != "$same" ]]; then
-        echo "$tag -> $same ($newest also out)"
+        echo "$tag → $same ($newest also out)"
         echo "tag $same"
     elif [[ $same != "$tag" ]]; then
-        echo "$tag -> $same"
+        echo "$tag → $same"
         echo "tag $same"
     elif [[ $newest != "$tag" ]]; then
         echo "up to date ($newest also out)"
@@ -636,7 +636,7 @@ image_containers() {
         if [[ $image_id != "$id" ]]; then
             note=", uses an older copy: recreate it"
         fi
-        printf '    %s (%s%s)%s\n' "$container" "$state" "$note" "${compose:+ $compose}"
+        printf '    %s (%s%s)%s\n' "$container" "$state" "$note" "${compose:+ $dim$compose$nocolor}"
     done <<<"$docker_containers"
 }
 
@@ -647,7 +647,7 @@ image_containers() {
 # Up to 8 images are checked at the same time, each writing its answer to
 # its own file, so the list still comes out in order.
 check_images() {
-    local images i width=0 results message action
+    local images i width=0 results message action color
 
     mapfile -t images < <(docker images --format '{{.Repository}}:{{.Tag}}' |
         grep -v '<none>' | sort -u)
@@ -674,7 +674,13 @@ check_images() {
         message="" action=""
         { read -r message; read -r action; } <"$results/$i"
 
-        printf '%-*s  %s\n' "$width" "${images[i]}" "$message"
+        case $message in
+        "up to date"*) color=$green ;;
+        "could not check") color=$dim ;;
+        *) color=$yellow ;;
+        esac
+
+        printf '%-*s  %s%s%s\n' "$width" "${images[i]}" "$color" "$message" "$nocolor"
         image_containers "${images[i]}"
 
         if [[ -n $action ]]; then
