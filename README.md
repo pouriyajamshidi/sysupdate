@@ -202,7 +202,7 @@ If a reboot is required afterwards, it says so and asks when to reboot. You can 
 
 ```text
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-sysupdate - 2026-09-12 04:00:01 on myserver (version 2026.12.05)
+sysupdate - 2026-09-12 04:00:01 on myserver (version 1.0.0)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
  SYSTEM PACKAGES  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

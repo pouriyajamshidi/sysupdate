@@ -4,8 +4,10 @@
 
 set -uo pipefail
 
-# The date of the last change, bump it with every change
-VERSION=2026.12.05
+# Bump it with every change that is pushed: the last number for fixes, the
+# middle one for new things, and the first one for changes that break how
+# sysupdate is used, like a removed option
+VERSION=1.0.0
 
 # Where sysupdate is installed from, see the README
 SELF_URL=https://raw.githubusercontent.com/pouriyajamshidi/sysupdate/master/sysupdate.sh
@@ -1590,9 +1592,9 @@ shutdown_time() {
     echo "+$(((at - now + 59) / 60))"
 }
 
-# Updates sysupdate itself from GitHub, where it is installed from. Many
-# changes can share the date in VERSION, so the files are compared, and
-# VERSION only keeps an older copy from replacing a newer one. A copy in a
+# Updates sysupdate itself from GitHub, where it is installed from. The
+# files are compared, so a change is found even if VERSION was not bumped,
+# and VERSION keeps an older copy from replacing a newer one. A copy in a
 # git checkout is left to git, so a working copy is never overwritten.
 update_self() {
     local path new remote
