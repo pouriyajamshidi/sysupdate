@@ -159,7 +159,7 @@ step() {
 
     # The heading gets a small colored band, like warnings and questions,
     # so each step is easy to spot
-    printf '\n%s ▸ %s %s%s%s\n' "$section_color$bold$reverse" "$nocolor" \
+    printf '\n%s ▸ %s %s%s%s\n\n' "$section_color$bold$reverse" "$nocolor" \
         "$section_color$bold" "$label" "$nocolor"
 
     "$@" || failed=1
