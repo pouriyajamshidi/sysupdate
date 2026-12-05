@@ -85,17 +85,38 @@ Environment:
 EOF
 }
 
+# apt-get update does not wait for the lock like the other apt-get commands,
+# so if it fails, maybe because the daily apt update is running, try again
+apt_update() {
+    local try
+
+    for try in 1 2 3; do
+        apt-get update && return 0
+
+        if ((try < 3)); then
+            echo "Trying again in 30s"
+            sleep 30
+        fi
+    done
+
+    return 1
+}
+
 update_debian() {
+    # If something else is installing packages, like unattended-upgrades,
+    # wait up to 5 minutes for it to finish instead of failing right away
+    local apt=(apt-get -o DPkg::Lock::Timeout=300)
+
     export DEBIAN_FRONTEND=noninteractive
 
-    step "Refreshing package lists" apt-get update
+    step "Refreshing package lists" apt_update
     # Keep our own version of a changed config file instead of asking,
     # the new one is saved next to it as .dpkg-dist
-    step "Upgrading packages" apt-get full-upgrade -y \
+    step "Upgrading packages" "${apt[@]}" full-upgrade -y \
         -o Dpkg::Options::=--force-confdef \
         -o Dpkg::Options::=--force-confold
-    step "Removing unused packages" apt-get autoremove --purge -y
-    step "Cleaning the package cache" apt-get autoclean -y
+    step "Removing unused packages" "${apt[@]}" autoremove --purge -y
+    step "Cleaning the package cache" "${apt[@]}" autoclean -y
 
     local residual
     mapfile -t residual < <(dpkg-query -f '${Package}\t${db:Status-Abbrev}\n' -W |
@@ -103,7 +124,7 @@ update_debian() {
 
     if ((${#residual[@]})); then
         step "Purging leftover config of ${#residual[@]} package(s)" \
-            apt-get purge -y "${residual[@]}"
+            "${apt[@]}" purge -y "${residual[@]}"
     fi
 }
 
