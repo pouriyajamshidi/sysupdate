@@ -289,12 +289,14 @@ show_upgrades() {
         print ""
     }
 
-    # Where the new version starts to differ from the old one. It goes back
-    # to the start of that number, so 2.11 to 2.12 marks "12", not just "2".
+    # Where the new version starts to differ from the old one. If that is in
+    # the middle of a number, it goes back to the start of it, so 2.11 to
+    # 2.12 marks "12", not just "2". But 1.27 to 1.27.3 marks only ".3".
     function changed_from(old, new,   i) {
         i = 1
         while (i <= length(old) && substr(old, i, 1) == substr(new, i, 1)) i++
-        while (i > 1 && substr(new, i - 1, 1) ~ /[[:alnum:]]/) i--
+        if (substr(new, i, 1) ~ /[[:alnum:]]/)
+            while (i > 1 && substr(new, i - 1, 1) ~ /[[:alnum:]]/) i--
         return i
     }
 
