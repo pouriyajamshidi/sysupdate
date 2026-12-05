@@ -195,7 +195,7 @@ show_upgrades() {
     plan=$(LC_ALL=C apt-get -s full-upgrade) || return 1
     files=$(apt-get --print-uris -qq full-upgrade) || return 1
 
-    awk '
+    awk -v bold="$bold" -v dim="$dim" -v green="$green" -v reset="$nocolor" '
     function human(bytes) {
         if (bytes == "") return ""
         if (bytes >= 1e9) return sprintf("%.1f GB", bytes / 1e9)
@@ -246,13 +246,15 @@ show_upgrades() {
         if (length(new) > w3) w3 = length(new)
     }
 
-    function show(group, title,   i, f) {
+    function show(group, title,   i, f, arrow) {
         if (!count[group]) return
-        printf "%s %d package(s):\n", title, count[group]
+        printf "%s%s %d package(s):%s\n", bold, title, count[group], reset
         for (i = 1; i <= rows; i++) {
             if (row_group[i] != group) continue
             split(row[i], f, SUBSEP)
-            printf "  %-*s  %-*s  %-*s  %8s\n", w1, f[1], w2, f[2], w3, f[3], f[4]
+            arrow = (f[2] != "" && f[3] != "") ? "→" : " "
+            printf "  %-*s  %-*s %s%s%s %s%-*s%s  %8s\n", w1, f[1], w2, f[2],
+                dim, arrow, reset, green, w3, f[3], reset, f[4]
         }
         print ""
     }
@@ -265,8 +267,8 @@ show_upgrades() {
         show("upgrade", "Upgrading")
         show("install", "Installing")
         show("remove", "Removing")
-        if (kept_count) printf "Kept back %d package(s):%s\n\n", kept_count, kept
-        printf "Download size: %s\n", total ? human(total) : "nothing, all in the cache"
+        if (kept_count) printf "%sKept back %d package(s):%s%s\n\n", bold, kept_count, reset, kept
+        printf "%sDownload size:%s %s\n", bold, reset, total ? human(total) : "nothing, all in the cache"
     }
     ' <(printf '%s\n' "$files") <(printf '%s\n' "$plan")
 }

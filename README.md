@@ -159,8 +159,8 @@ Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease
 
 ▸ Checking what will change
 Upgrading 7 package(s):
-  bsdutils    1:2.39.3-9ubuntu6.6  1:2.39.3-9ubuntu6.7     97 KB
-  libssl3t64  3.0.13-0ubuntu3.16   3.0.13-0ubuntu3.18     1.9 MB
+  bsdutils    1:2.39.3-9ubuntu6.6 → 1:2.39.3-9ubuntu6.7     97 KB
+  libssl3t64  3.0.13-0ubuntu3.16  → 3.0.13-0ubuntu3.18     1.9 MB
   ...
 
 Download size: 3.6 MB
