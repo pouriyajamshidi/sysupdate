@@ -1401,9 +1401,13 @@ choose_upgrade() {
 # labels each container with its project, files and folder, so we can run
 # the same compose command you would. For a new tag, the compose files are
 # changed first, and put back if the upgrade fails.
+#
+# The old compose files are kept in a folder of the run's docker folder,
+# so --revert can put them back. The old image gets a tag of its own, so
+# the prune at the end of the run does not remove it.
 upgrade_project() {
     local name=$1 action=$2 major=$3 project=$4 services files workdir file compose
-    local tag="" backups
+    local tag="" backups old_id keep
 
     mapfile -t services < <(awk -F '|' -v n="$name" -v p="$project" \
         '$1 == n && $6 == p {print $7}' <<<"$docker_containers" | sort -u)
@@ -1422,7 +1426,8 @@ upgrade_project() {
 
     choose_upgrade "$name" "$action" "$major" " for ${services[*]} in $project" || return 0
 
-    backups=$(mktemp -d)
+    mkdir -p "$undo_run/docker"
+    backups=$(mktemp -d "$undo_run/docker/XXXXXX")
 
     if [[ -n $tag ]] && ! set_image_tag "$name" "$tag" "$backups" "${files[@]}"; then
         warn "Could not find $name in ${files[*]}, change it by hand"
@@ -1430,15 +1435,24 @@ upgrade_project() {
         return 0
     fi
 
-    if ! step "Pulling ${name%:*}:${tag:-${name##*:}} for $project" "${compose[@]}" pull "${services[@]}" ||
-        ! step "Recreating ${services[*]} in $project" "${compose[@]}" up -d "${services[@]}"; then
-        if [[ -n $tag ]]; then
-            restore_files "$backups" "${files[@]}"
-            step "Going back to $name for ${services[*]} in $project" \
-                "${compose[@]}" up -d "${services[@]}"
-        fi
+    old_id=$(docker image inspect --format '{{.Id}}' "$name")
+    keep=sysupdate-undo:${undo_run##*/}-${backups##*/}
+    docker tag "$old_id" "$keep"
+
+    if step "Pulling ${name%:*}:${tag:-${name##*:}} for $project" "${compose[@]}" pull "${services[@]}" &&
+        step "Recreating ${services[*]} in $project" "${compose[@]}" up -d "${services[@]}"; then
+        printf '%s|%s|%s|%s|%s|%s\n' "$name" "$project" "$workdir" \
+            "$(IFS=,; echo "${files[*]}")" "${services[*]}" "$keep" >"$backups/info"
+        return 0
     fi
 
+    if [[ -n $tag ]]; then
+        restore_files "$backups" "${files[@]}"
+        step "Going back to $name for ${services[*]} in $project" \
+            "${compose[@]}" up -d "${services[@]}"
+    fi
+
+    docker rmi "$keep" >/dev/null
     rm -rf "$backups"
 }
 
@@ -1659,7 +1673,7 @@ replace_self() {
 # put back is removed from the run's folder, and so is the folder once it
 # is empty, so the next --revert goes one run further back.
 revert() {
-    local started=$SECONDS run
+    local started=$SECONDS run dir
 
     header
 
@@ -1676,6 +1690,12 @@ revert() {
     if [[ -f $run/files.list ]]; then
         revert_files "$run"
     fi
+
+    for dir in "$run"/docker/*/; do
+        if [[ -f $dir/info ]]; then
+            revert_compose "${dir%/}"
+        fi
+    done
 
     find "$run" -depth -type d -empty -delete
     if [[ -d $run ]]; then
@@ -1719,6 +1739,39 @@ put_back() {
     echo "Put back $2"
 }
 
+# Asks before putting back the image a compose project was upgraded from:
+# its compose files go back, the image name points to the old image
+# again, and the services are recreated with it
+revert_compose() {
+    local dir=$1 name project workdir files services keep file compose
+
+    IFS='|' read -r name project workdir files services keep <"$dir/info"
+    IFS=, read -ra files <<<"$files"
+
+    ask "Put back $name for $services in $project?" || return 0
+
+    compose=(docker compose --progress plain -p "$project" --project-directory "$workdir")
+    for file in "${files[@]}"; do
+        compose+=(-f "$file")
+    done
+
+    restore_files "$dir" "${files[@]}"
+    # shellcheck disable=SC2086 # services is a list of names
+    if step "Putting back $name for $services in $project" \
+        put_back_image "$keep" "$name" "${compose[@]}" up -d $services; then
+        rm -rf "$dir"
+    fi
+}
+
+# Points the image name to the kept image, runs the compose command, then
+# removes the tag that kept the image. If the command fails, the tag stays,
+# so it can be tried again.
+put_back_image() {
+    local keep=$1 name=$2
+
+    docker tag "$keep" "$name" && "${@:3}" && docker rmi "$keep" >/dev/null
+}
+
 # Each run keeps a copy of what it changes in a folder of its own, named
 # after when it started, so --revert can put it back
 prepare_undo() {
@@ -1744,8 +1797,22 @@ finish_undo() {
 
     rmdir "$undo_run" 2>/dev/null
     saved_runs | head -n -3 | while read -r run; do
-        rm -rf "$run"
+        drop_run "$run"
     done
+}
+
+# Removes a run's folder, and the tags that kept its old Docker images
+drop_run() {
+    local info keep
+
+    for info in "$1"/docker/*/info; do
+        if [[ -f $info ]] && have docker; then
+            IFS='|' read -r _ _ _ _ _ keep <"$info"
+            docker rmi "$keep" >/dev/null 2>&1
+        fi
+    done
+
+    rm -rf "$1"
 }
 
 # Prints the folder of each run that saved something, oldest first

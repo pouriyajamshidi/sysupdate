@@ -203,6 +203,7 @@ What can be put back:
 
 - GitHub tools that were unpacked and put in place of the old program
 - sysupdate itself, after `--self`
+- Docker Compose services, after `--upgrade-images`: the compose files are put back, and the services are recreated with the exact image they ran before, even when the newer one came under the same tag, like `latest`. The old image is kept with a `sysupdate-undo` tag until its run is no longer kept, so the cleanup does not remove it. Putting back an image does not undo changes the new version made to the data it keeps, like a database moving its files to a new format.
 
 ## What it does
 
