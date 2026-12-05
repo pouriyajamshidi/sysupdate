@@ -82,6 +82,31 @@ ask() {
     [[ $answer == [yY]* ]]
 }
 
+# Asks to pick one of two choices. Returns 1 or 2 for the one picked, or
+# 0 for neither. With --yes the answer is 1. With no terminal to ask, like
+# when run from cron, the answer is neither.
+pick() {
+    local answer
+
+    printf '\n%s?%s %s\n  1) %s\n  2) %s\n' "$cyan$bold" "$nocolor" "$1" "$2" "$3"
+    if ((assume_yes)); then
+        echo "  [1/2/N] 1 (--yes)"
+        return 1
+    fi
+
+    if [[ ! -t 0 ]]; then
+        echo "  [1/2/N] n (no terminal to ask, see --yes)"
+        return 0
+    fi
+
+    read -rp "  [1/2/N] " answer
+    case $answer in
+    1) return 1 ;;
+    2) return 2 ;;
+    *) return 0 ;;
+    esac
+}
+
 # Runs one step of the update under a heading, and notes how it went and
 # how long it took for the summary at the end
 step() {
@@ -153,9 +178,7 @@ What to run:
                     or restarted)
       --upgrade-images
                     the above, then offer to upgrade the Docker Compose
-                    services that use them, asking before each one. A new
-                    major version is only offered if you turn down the
-                    smaller upgrade, or there is none
+                    services that use them, asking before each one
 
 Settings:
   -u, --user USER   whose toolchains to update (default: $SUDO_USER)
@@ -783,12 +806,12 @@ restore_files() {
 # the same compose command you would. For a new tag, the compose files are
 # changed first, and put back if the upgrade fails.
 #
-# The upgrade in the same major, or the rebuild, is offered first. A new
-# major version can break things, so it is only offered if that one is
-# turned down or there is none, and --yes never says yes to it.
+# When there is both an upgrade in the same major (or a rebuild) and a new
+# major version, you pick one. A new major version can break things, so
+# --yes never says yes to it.
 upgrade_project() {
     local name=$1 action=$2 major=$3 project=$4 services files workdir file compose
-    local where tag="" backups
+    local where small="" tag="" backups
 
     mapfile -t services < <(awk -F '|' -v n="$name" -v p="$project" \
         '$1 == n && $6 == p {print $7}' <<<"$docker_containers" | sort -u)
@@ -807,19 +830,30 @@ upgrade_project() {
 
     where="${services[*]} in $project"
 
-    if [[ $action == "tag "* ]] && ask "Upgrade $name to ${action#tag } for $where?"; then
-        tag=${action#tag }
-    elif [[ $action == pull ]] && ask "Pull the newer $name and recreate $where?"; then
-        tag=""
-    elif [[ -z $major ]]; then
-        return 0
+    # The newer tag in the same major. A rebuild keeps the tag we have.
+    if [[ $action == "tag "* ]]; then
+        small=${action#tag }
+    fi
+
+    if [[ -n $action && -n $major ]]; then
+        pick "Upgrade $name for $where to:" \
+            "${small:-the newer build of ${name##*:}}" "$major, a new major version"
+        case $? in
+        1) tag=$small ;;
+        2) tag=$major ;;
+        *) return 0 ;;
+        esac
+    elif [[ -n $small ]]; then
+        ask "Upgrade $name to $small for $where?" || return 0
+        tag=$small
+    elif [[ $action == pull ]]; then
+        ask "Pull the newer $name and recreate $where?" || return 0
     elif ((assume_yes)); then
         echo "Not upgrading $name to $major for $where: --yes never says yes to a new major version"
         return 0
-    elif ask "Upgrade $name to $major, a new major version, for $where?"; then
-        tag=$major
     else
-        return 0
+        ask "Upgrade $name to $major, a new major version, for $where?" || return 0
+        tag=$major
     fi
 
     backups=$(mktemp -d)

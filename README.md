@@ -64,9 +64,7 @@ What to run:
                     or restarted)
       --upgrade-images
                     the above, then offer to upgrade the Docker Compose
-                    services that use them, asking before each one. A new
-                    major version is only offered if you turn down the
-                    smaller upgrade, or there is none
+                    services that use them, asking before each one
 
 Settings:
   -u, --user USER   whose toolchains to update (default: $SUDO_USER)
@@ -123,16 +121,19 @@ sudo sysupdate --upgrade-images
 ```
 
 ```text
-? Upgrade grafana/grafana:12.1.0 to 12.3.2 for grafana in monitoring? [y/N] n
-? Upgrade grafana/grafana:12.1.0 to 13.0.1, a new major version, for grafana in monitoring? [y/N] y
-? Pull the newer debian:bookworm-slim and recreate builder in tools? [y/N]
+? Upgrade grafana/grafana:12.1.0 for grafana in monitoring to:
+  1) 12.3.2
+  2) 13.0.1, a new major version
+  [1/2/N] 2
+
+? Pull the newer debian:bookworm-slim and recreate builder in tools? [y/N] y
 ```
 
 It only upgrades Docker Compose services, using the same `docker compose` command you would run in that project:
 
 - When a newer version is out in the same major, like 12.1.0 to 12.3.2, it changes the tag in the compose file, then pulls the image and recreates the services. If that fails, the compose file is put back and the old version started again. If the tag is not written out in the compose file, for example because it comes from an `.env` file, you are told to change it by hand.
 - When a newer image is out under the same tag, like `latest`, it pulls it and recreates the services.
-- A new major version, like 12 to 13, can need manual steps, so it is only offered if you turn down the upgrade in the same major, or there is none. It is done the same way as above, and `--yes` never says yes to it.
+- When a new major version is out, like 12 to 13, it is done the same way. If there is also an upgrade in the same major, you pick which one you want. A new major version can need manual steps, so `--yes` never says yes to it.
 
 Containers not started by Docker Compose are skipped, since Docker can't make them again with the same options.
 
