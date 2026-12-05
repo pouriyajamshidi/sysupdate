@@ -773,7 +773,7 @@ check_images() {
         *) color=$yellow ;;
         esac
 
-        printf '%-*s  %s%s%s\n' "$width" "${images[i]}" "$color" "$message" "$nocolor"
+        printf '%-*s  %s%s%s\n' "$width" "${images[i]}" "$color" "$(mark_tag_change "$message" "$color")" "$nocolor"
         image_containers "${images[i]}"
 
         if [[ -n $action || -n $major ]]; then
@@ -782,6 +782,42 @@ check_images() {
     done
 
     rm -rf "$results"
+}
+
+# In a line like "12.1.0 → 12.3.2 (13.0.1 also out)", marks the part of
+# the new tag that changes in bold green, then goes back to the given
+# color for the rest. Other lines are printed as they are.
+mark_tag_change() {
+    local message=$1 color=$2 old new rest
+
+    if [[ $message != *" → "* ]]; then
+        printf '%s' "$message"
+        return
+    fi
+
+    old=${message%% → *}
+    rest=${message#* → }
+    new=${rest%% *}
+    rest=${rest#"$new"}
+    printf '%s → %s%s' "$old" "$(mark_change "$old" "$new")" "$color$rest"
+}
+
+# Prints the new version with the part that differs from the old one in
+# bold green. If that is in the middle of a number, it goes back to the
+# start of it, so 2.11 to 2.12 marks "12", not just "2". But 1.27 to
+# 1.27.3 marks only ".3". The upgrade table does the same in awk.
+mark_change() {
+    local old=$1 new=$2 i=0
+
+    while ((i < ${#old})) && [[ ${old:i:1} == "${new:i:1}" ]]; do
+        i=$((i + 1))
+    done
+    if [[ ${new:i:1} == [[:alnum:]] ]]; then
+        while ((i > 0)) && [[ ${new:i-1:1} == [[:alnum:]] ]]; do
+            i=$((i - 1))
+        done
+    fi
+    printf '%s%s%s%s' "${new:0:i}" "$green$bold" "${new:i}" "$nocolor"
 }
 
 # Puts the new tag on the image in the compose files, saving a copy of
