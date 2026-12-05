@@ -74,6 +74,8 @@ Settings:
                     (default: $SUDO_USER)
   -y, --yes         answer yes to every question, like when run from cron,
                     except moving to a new major version
+      --reboot WHEN if a reboot is required, reboot at WHEN without
+                    asking, like now, 04:00, +30 or tomorrow 04:00
   -v, --version     show the version
   -h, --help        show this help
 ```
@@ -160,7 +162,7 @@ An image no container uses is upgraded on its own: the newer one is pulled and t
 
 On Debian, before upgrading, it shows a table of the packages that will change, with their old and new versions and download size, much like `nala` does.
 
-If a reboot is required afterwards, it says so and asks when to reboot. You can answer the way you would with `at`: `now`, `18:30`, `+30` (minutes), `+2 hours` or `tomorrow 04:00`. A time of day that has passed today means tomorrow. Press Enter to skip it. The reboot is scheduled with `shutdown`, so `shutdown -c` cancels it. With `--yes`, or from `cron`, it does not ask and does not reboot. If DKMS is installed, it also checks that every DKMS module (such as the NVIDIA driver) is built for the newest kernel, so you find out before rebooting instead of after.
+If a reboot is required afterwards, it says so and asks when to reboot. You can answer the way you would with `at`: `now`, `18:30`, `+30` (minutes), `+2 hours` or `tomorrow 04:00`. A time of day that has passed today means tomorrow. Press Enter to skip it. The reboot is scheduled with `shutdown`, so `shutdown -c` cancels it. With `--reboot WHEN` it does not ask and reboots at that time, which is how to let a `cron` run reboot. Without it, with `--yes` or from `cron`, it does not ask and does not reboot. If DKMS is installed, it also checks that every DKMS module (such as the NVIDIA driver) is built for the newest kernel, so you find out before rebooting instead of after.
 
 ## What a run looks like
 

@@ -44,6 +44,7 @@ check_docker_images=0
 upgrade_docker_images=0
 prune_images=0
 assume_yes=0
+reboot_when=""
 reboot_at=""
 docker_containers=""
 image_upgrades=()
@@ -290,6 +291,8 @@ Settings:
                     (default: $SUDO_USER)
   -y, --yes         answer yes to every question, like when run from cron,
                     except moving to a new major version
+      --reboot WHEN if a reboot is required, reboot at WHEN without
+                    asking, like now, 04:00, +30 or tomorrow 04:00
   -v, --version     show the version
   -h, --help        show this help
 
@@ -1182,13 +1185,20 @@ reboot_required() {
 
 # Asks when to reboot, in words like `at` takes: now, 18:30, +30 (minutes),
 # +2 hours or tomorrow 04:00. An empty answer means no reboot. The answer
-# goes in reboot_at, in the form shutdown takes. With --yes, or no
-# terminal to ask, like when run from cron, there is no reboot.
+# goes in reboot_at, in the form shutdown takes. With --reboot the answer
+# is given ahead. Without it, with --yes or no terminal to ask, like when
+# run from cron, there is no reboot.
 ask_reboot() {
     local question="$cyan$bold$reverse ? $nocolor When to reboot? Like now, 18:30 or tomorrow 04:00 [Enter to skip]"
     local answer
 
     echo
+    if [[ -n $reboot_when ]]; then
+        echo "$question $reboot_when (--reboot)"
+        reboot_at=$(shutdown_time "$reboot_when") || warn "Not rebooting: $reboot_when has passed"
+        return 0
+    fi
+
     if ((assume_yes)); then
         echo "$question skipped (--yes)"
         return 0
@@ -1417,6 +1427,14 @@ main() {
         -y | --yes)
             assume_yes=1
             shift
+            ;;
+        --reboot)
+            if [[ -z ${2:-} ]] || ! shutdown_time "$2" >/dev/null; then
+                echo "$1 needs a time, like now, 04:00, +30 or tomorrow 04:00" >&2
+                exit 1
+            fi
+            reboot_when=$2
+            shift 2
             ;;
         -v | --version)
             echo "sysupdate $VERSION"
