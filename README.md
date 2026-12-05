@@ -57,6 +57,8 @@ What to run:
                     nimble, v, pyenv and uv
   -c, --caches      clean the user's caches: the go build cache, the uv
                     cache entries nothing uses anymore, and the pip cache
+  -g, --github      show which tools in the GitHub list have a newer
+                    release out (see SYSUPDATE_GITHUB_LIST)
   -d, --docker      prune stopped containers, dangling images, unused
                     networks and the build cache, asking first
       --docker-volumes
@@ -87,10 +89,34 @@ The rest is controlled through environment variables:
 | `SYSUPDATE_LOG` | `/var/log/sysupdate.txt` | Where the run is logged |
 | `SYSUPDATE_USER` | `$SUDO_USER` | Same as `--user` |
 | `SYSUPDATE_JOURNAL_KEEP` | `14d` | How much systemd journal to keep |
+| `SYSUPDATE_GITHUB_LIST` | `/etc/sysupdate/github` | The tools to keep up to date from their GitHub releases |
 
 `--toolchains` covers the toolchains that live in a home directory rather than in the system package manager. Each one is only touched if that user actually has it: `rustup`, `choosenim` (stable, devel and itself), `nimble`, `v`, `pyenv` and `uv`. `pyenv` is updated with its `pyenv update` plugin when it has one, and with `git pull` otherwise. `uv` can only update itself when it was installed with its own installer, so a `uv` from `pip` or another package manager is left alone. Running with `sudo` already picks up `$SUDO_USER`, so `--user` is mostly for `cron`.
 
 `--caches` cleans the caches in that same user's home, again only for the tools they have. It sticks to what is safe to lose: `go clean -cache` removes the build cache, which Go rebuilds as needed, `uv cache prune` removes only the entries nothing uses anymore, and `pip cache purge` empties the pip cache. The Go module cache and the rest of the uv cache are left alone, so nothing has to be downloaded again.
+
+Many tools, like `lazygit`, `btop` or `hwatch`, are installed by downloading them from their GitHub releases, so no package manager keeps them up to date. List them in `/etc/sysupdate/github`, one per line, and `--github` tells you which ones have a newer release out:
+
+```text
+# owner/repo          command (if not named like the repo)   file pattern
+jesseduffield/lazygit
+blacknon/hwatch
+aristocratos/btop
+BurntSushi/ripgrep    rg
+gohugoio/hugo         hugo   ^hugo_extended_.*_linux-amd64\.tar\.gz$
+```
+
+```text
+lazygit  up to date (0.67.0)
+hwatch   up to date (0.4.2)
+btop     1.4.7 → 1.4.8
+rg       not installed
+hugo     0.169.0 → 0.171.1
+```
+
+Each tool is found the way you would find it, in your own folders like `~/.local/bin` first, then the system ones. If there is more than one copy, the others are listed below it, since only the first one is looked after. Its version is what it says when run with `--version`, `-V` or `version`, so a tool that says none of these shows as "could not check".
+
+The file to download is picked by its name: it must be for Linux and this CPU, and not a checksum or the source code. A tool that came from a `.deb` or `.rpm` gets the same kind of file. When more than one file is left, the shortest name wins, which is usually the plain build, like `gnu` over `musl`. If that is not the one you want, like for hugo where you may need the extended build, give a pattern for its name as the third column. To give a pattern, also give the command.
 
 Docker cleanup can throw away something you still want, so it asks before pruning:
 

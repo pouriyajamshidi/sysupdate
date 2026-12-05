@@ -10,6 +10,7 @@ VERSION=2026.12.05
 LOG_FILE=${SYSUPDATE_LOG:-/var/log/sysupdate.txt}
 JOURNAL_KEEP=${SYSUPDATE_JOURNAL_KEEP:-14d}
 TARGET_USER=${SYSUPDATE_USER:-${SUDO_USER:-}}
+GITHUB_LIST=${SYSUPDATE_GITHUB_LIST:-/etc/sysupdate/github}
 
 if [[ -t 1 ]]; then
     bold=$(tput bold)
@@ -38,6 +39,7 @@ update_flatpaks=0
 trim_journal=0
 update_toolchains=0
 clean_caches=0
+update_github=0
 clean_docker=0
 clean_docker_volumes=0
 check_docker_images=0
@@ -48,6 +50,7 @@ reboot_when=""
 reboot_at=""
 docker_containers=""
 image_upgrades=()
+github_upgrades=()
 step_labels=()
 step_seconds=()
 step_failed=()
@@ -276,6 +279,8 @@ What to run:
                     nimble, v, pyenv and uv
   -c, --caches      clean the user's caches: the go build cache, the uv
                     cache entries nothing uses anymore, and the pip cache
+  -g, --github      show which tools in the GitHub list have a newer
+                    release out (see SYSUPDATE_GITHUB_LIST)
   -d, --docker      prune stopped containers, dangling images, unused
                     networks and the build cache, asking first
       --docker-volumes
@@ -302,6 +307,11 @@ Environment:
   SYSUPDATE_LOG           log file (default: /var/log/sysupdate.txt)
   SYSUPDATE_USER          same as --user
   SYSUPDATE_JOURNAL_KEEP  how much systemd journal to keep (default: 14d)
+  SYSUPDATE_GITHUB_LIST   the tools to keep up to date from their GitHub
+                          releases (default: /etc/sysupdate/github), one
+                          per line: owner/repo, then the command if it is
+                          not named like the repo, then a pattern for the
+                          file to download if the right one is not picked
 EOF
 }
 
@@ -594,6 +604,204 @@ clean_user_caches() {
     if ((${#step_labels[@]} == before)); then
         echo "No go, uv or pip found for $TARGET_USER"
     fi
+}
+
+# Shows which tools in the GitHub list have a newer release out. Each line
+# of the list is the repo, like jesseduffield/lazygit, then the command if
+# it is not named like the repo, then a pattern for the file to download
+# if the right one is not picked. Anything after a # is left out.
+check_github_tools() {
+    local lines line repo command width=0
+
+    mapfile -t lines < <(sed -E 's/#.*//; /^[[:space:]]*$/d' "$GITHUB_LIST")
+
+    for line in "${lines[@]}"; do
+        read -r repo command _ <<<"$line"
+        command=${command:-${repo#*/}}
+        if ((${#command} > width)); then
+            width=${#command}
+        fi
+    done
+
+    for line in "${lines[@]}"; do
+        read -r repo command pattern <<<"$line"
+        check_github_tool "$width" "$repo" "${command:-${repo#*/}}" "$pattern"
+    done
+}
+
+# Prints one line for the tool: its version and if a newer one is out,
+# like the Docker images get. Other copies of it are listed below, since
+# only the first one, the one the user runs, is looked after. A newer
+# release with a file for this machine is noted for upgrade_github_tools.
+check_github_tool() {
+    local width=$1 repo=$2 command=$3 pattern=$4 paths path version release latest
+    local url sums message color
+
+    mapfile -t paths < <(tool_paths "$command")
+    path=${paths[0]:-}
+
+    if [[ -z $path ]]; then
+        message="not installed"
+    elif ! version=$(tool_version "$path"); then
+        message="could not check: it does not say its version"
+    else
+        mapfile -t release < <(latest_release "$repo")
+        latest=${release[0]:-}
+
+        if [[ -z $latest ]]; then
+            message="could not check: no release found for $repo"
+        elif [[ $(printf '%s\n' "$latest" "$version" | sort -V | tail -n 1) == "$version" ]]; then
+            message="up to date ($version)"
+        else
+            message="$version → $latest"
+            if [[ ${version%%.*} != "${latest%%.*}" ]]; then
+                message+=", a new major version"
+            fi
+
+            url=$(printf '%s\n' "${release[@]:1}" | pick_asset "$pattern" "$(package_kind "$path")")
+            sums=$(printf '%s\n' "${release[@]:1}" | checksums_url "$url")
+
+            if [[ -n $url ]]; then
+                github_upgrades+=("$command|$path|$version|$latest|$url|$sums")
+            else
+                message+=" (no file for this machine, see --help)"
+            fi
+        fi
+    fi
+
+    case $message in
+    "up to date"*) color=$green ;;
+    "could not check"* | "not installed") color=$dim ;;
+    *) color=$yellow ;;
+    esac
+
+    printf '%-*s  %s%s%s\n' "$width" "$command" "$color" "$(mark_tag_change "$message" "$color")" "$nocolor"
+
+    for path in "${paths[@]:1}"; do
+        printf '    %salso at %s (%s), which is left alone%s\n' "$dim" "$path" \
+            "$(tool_version "$path" || echo "no version")" "$nocolor"
+    done
+}
+
+# Prints where the tool is, the way the user would find it: in their own
+# folders first, then the system ones. Links are followed to the real
+# file, and each file is printed once.
+tool_paths() {
+    local path
+
+    PATH="${user_bin:+$user_bin:}$PATH" type -aP "$1" | while read -r path; do
+        readlink -f "$path"
+    done | awk '!seen[$0]++'
+}
+
+# Prints the version a program says it is, like 0.67.0. It is asked with
+# --version, then -V, then version, since tools differ. Only an answer
+# from a run that went fine counts: hugo fails on --version and prints its
+# help, which has a time like 22:30:00.00 in it. The program runs as the
+# owner of the file, so one in a user's home never runs as root.
+tool_version() {
+    local path=$1 owner flag out version
+
+    owner=$(stat -c %U "$path")
+    for flag in --version -V version; do
+        out=$(runuser -u "$owner" -- timeout 5 "$path" "$flag" </dev/null 2>&1) || continue
+        version=$(grep -oE '[0-9]+(\.[0-9]+)+' <<<"$out" | head -n 1)
+
+        if [[ -n $version ]]; then
+            echo "$version"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+# Asks GitHub for the newest release of the repo. Prints its version, like
+# 0.67.0 for the tag v0.67.0, then the address of each file in it.
+latest_release() {
+    local json
+
+    json=$(curl -fsL --max-time 20 "https://api.github.com/repos/$1/releases/latest") || return 1
+
+    grep -oE '"tag_name": *"[^"]*"' <<<"$json" | head -n 1 |
+        grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1
+    grep -oE '"browser_download_url": *"[^"]*"' <<<"$json" | cut -d '"' -f 4
+}
+
+# Says how the program got there: from a .deb, from an .rpm, or as a file
+package_kind() {
+    if have dpkg && dpkg -S "$1" >/dev/null 2>&1; then
+        echo deb
+    elif have rpm && rpm -qf "$1" >/dev/null 2>&1; then
+        echo rpm
+    else
+        echo file
+    fi
+}
+
+# Picks the file for this machine from the addresses on stdin. With a
+# pattern, it is the first file whose name matches it. Without one, files
+# for other systems or CPUs, checksums and sources are left out, and so
+# are .deb and .rpm files unless the program came from one. Of the rest,
+# the shortest name wins, which is usually the plain build, like gnu over
+# musl or hugo over hugo_extended.
+pick_asset() {
+    local pattern=$1 kind=$2 arch url name lower best="" best_name=""
+
+    case $(uname -m) in
+    x86_64) arch='x86_64|amd64|x64' ;;
+    aarch64) arch='aarch64|arm64' ;;
+    armv7l) arch='armv7|armhf' ;;
+    *) arch=$(uname -m) ;;
+    esac
+
+    while read -r url; do
+        name=${url##*/}
+        lower=${name,,}
+
+        if [[ -n $pattern ]]; then
+            if [[ $name =~ $pattern ]]; then
+                echo "$url"
+                return 0
+            fi
+            continue
+        fi
+
+        if [[ ! $lower =~ $arch ]] ||
+            [[ $lower =~ darwin|macos|apple|windows|win32|win64|\.exe|freebsd|netbsd|openbsd|dragonfly|solaris|illumos|android ]] ||
+            [[ $lower =~ \.(sha[0-9]+|md5|asc|sig|pem|sbom|json|txt|spec|dsc|changes)$|\.src\.rpm$ ]]; then
+            continue
+        fi
+
+        case $lower in
+        *.deb) [[ $kind == deb ]] || continue ;;
+        *.rpm) [[ $kind == rpm ]] || continue ;;
+        *) [[ $kind == file ]] || continue ;;
+        esac
+
+        if [[ -z $best || ${#name} -lt ${#best_name} ]]; then
+            best=$url
+            best_name=$name
+        fi
+    done
+
+    [[ -n $best ]] && echo "$best"
+}
+
+# Picks the list of checksums for the file from the addresses on stdin:
+# one just for it, like ripgrep's .tar.gz.sha256, or one for the whole
+# release, like checksums.txt or SHA256SUMS. Prints nothing if there is
+# none.
+checksums_url() {
+    local urls
+
+    urls=$(cat)
+    if [[ -z $1 ]]; then
+        return 0
+    fi
+
+    grep -xF "$1.sha256" <<<"$urls" ||
+        grep -iE '/[^/]*(sha256sums|checksums)(\.txt)?$' <<<"$urls" | head -n 1
 }
 
 docker_running() {
@@ -1285,6 +1493,21 @@ run() {
         fi
     fi
 
+    if ((update_github)); then
+        section "GitHub tools"
+
+        # Tools in the user's home are only found if we know the user
+        if [[ -n $TARGET_USER && -z $user_bin ]]; then
+            find_user
+        fi
+
+        if [[ -f $GITHUB_LIST ]]; then
+            step "Looking for newer GitHub releases" check_github_tools
+        else
+            echo "No list of tools at $GITHUB_LIST, see --help"
+        fi
+    fi
+
     if ((clean_docker || check_docker_images)) && have docker; then
         section "Docker"
 
@@ -1370,6 +1593,7 @@ main() {
             trim_journal=1
             update_toolchains=1
             clean_caches=1
+            update_github=1
             clean_docker=1
             clean_docker_volumes=1
             check_docker_images=1
@@ -1398,6 +1622,10 @@ main() {
             ;;
         -c | --caches)
             clean_caches=1
+            shift
+            ;;
+        -g | --github)
+            update_github=1
             shift
             ;;
         -u | --user)
@@ -1454,7 +1682,7 @@ main() {
         esac
     done
 
-    if ((update_packages + update_snaps + update_flatpaks + trim_journal + update_toolchains + clean_caches + clean_docker + check_docker_images == 0)); then
+    if ((update_packages + update_snaps + update_flatpaks + trim_journal + update_toolchains + clean_caches + update_github + clean_docker + check_docker_images == 0)); then
         echo "Nothing to do, pick what to run" >&2
         usage >&2
         exit 1
