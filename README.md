@@ -45,6 +45,9 @@ You can also make a `cron` job to run it at the time of your liking:
   -i, --images      show which Docker images have a newer version out,
                     and the containers using them (nothing is pulled
                     or restarted)
+      --upgrade-images
+                    the above, then offer to upgrade the Docker Compose
+                    services that use them, asking before each one
   -v, --version     show the version
   -h, --help        show this help
 ```
@@ -89,7 +92,19 @@ myapp:latest              could not check
 
 The registry comes from the image name, so Docker Hub, `ghcr.io`, `quay.io`, `lscr.io`, `gcr.io`, `registry.k8s.io` and any other registry that lets anyone read public images all work. A tag is only compared with tags of the same shape, so `1.27.4-alpine3.24` is never told to move to a Debian based tag. When a new major version is out, you see both the newest in your current major and the newest overall. Tags that are not a version, like `latest`, `bookworm-slim` or `3-slim`, are checked by comparing your image with the one the registry has under that tag. The same is done for a version tag that is already the newest, which catches rebuilds of that version. Images you built yourself, or that need a password to read, show as "could not check".
 
-Under each image you see the containers made from it and, for those started by Docker Compose, the compose file they came from, so you know where to bump the version. A container that still runs an older copy of its image, from before your last pull, is pointed out so you can recreate it. Nothing is pulled or restarted, since your containers may be run from compose files anywhere on the disk.
+Under each image you see the containers made from it and, for those started by Docker Compose, the compose file they came from, so you know where to bump the version. A container that still runs an older copy of its image, from before your last pull, is pointed out so you can recreate it. Nothing is pulled or restarted.
+
+To also upgrade, use `--upgrade-images`. It asks before each upgrade, so it only works from a terminal and does nothing when run from `cron`:
+
+```bash
+sudo sysupdate --upgrade-images
+```
+
+```text
+Pull the newer debian:bookworm-slim and recreate builder in tools? [y/N]
+```
+
+When a newer image is out under the same tag, it pulls it and recreates the Docker Compose services that use it, with the same `docker compose` command you would run in that project. Containers not started by Docker Compose are skipped, since Docker can't make them again with the same options.
 
 ## What it does
 

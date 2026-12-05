@@ -26,6 +26,9 @@ user_bin=""
 clean_docker=0
 clean_docker_volumes=0
 check_docker_images=0
+upgrade_docker_images=0
+docker_containers=""
+image_upgrades=()
 
 have() {
     command -v "$1" >/dev/null 2>&1
@@ -48,6 +51,7 @@ step() {
     if ! "$@"; then
         failures=$((failures + 1))
         warn "$label failed"
+        return 1
     fi
 }
 
@@ -68,6 +72,9 @@ Options:
   -i, --images      show which Docker images have a newer version out,
                     and the containers using them (nothing is pulled
                     or restarted)
+      --upgrade-images
+                    the above, then offer to upgrade the Docker Compose
+                    services that use them, asking before each one
   -v, --version     show the version
   -h, --help        show this help
 
@@ -374,33 +381,45 @@ check_image() {
         echo "up to date"
     else
         echo "newer image out under the same tag"
+        echo "pull"
     fi
 }
 
-# One line per container: the image it was made from, the ID of that
-# image, its name, its state and the compose file it came from, if any.
+# One line per container with the image it was made from, the ID of that
+# image, its name and state. Containers started by Docker Compose also get
+# their compose files, project, service and folder, so we know where they
+# came from and how to recreate them.
+#
+# The image is written the way `docker images` shows it: a container may
+# name it docker.io/library/nginx or just nginx, with no tag meaning latest.
 list_containers() {
-    docker ps -aq | xargs -r docker inspect --format \
-        '{{.Config.Image}}|{{.Image}}|{{.Name}}|{{.State.Status}}|{{index .Config.Labels "com.docker.compose.project.config_files"}}' |
-        sed 's/<no value>$//'
+    local format='{{.Config.Image}}|{{.Image}}|{{.Name}}|{{.State.Status}}'
+
+    format+='|{{index .Config.Labels "com.docker.compose.project.config_files"}}'
+    format+='|{{index .Config.Labels "com.docker.compose.project"}}'
+    format+='|{{index .Config.Labels "com.docker.compose.service"}}'
+    format+='|{{index .Config.Labels "com.docker.compose.project.working_dir"}}'
+
+    docker ps -aq | xargs -r docker inspect --format "$format" |
+        sed 's/<no value>//g' |
+        awk -F '|' -v OFS='|' '{
+            sub(/^docker\.io\//, "", $1)
+            sub(/^library\//, "", $1)
+            if ($1 !~ /:[^\/]*$/) $1 = $1 ":latest"
+            sub(/^\//, "", $3)
+            print
+        }'
 }
 
 # Prints the containers made from the image and the compose file each came
 # from, so you know where to bump the version. A container still running
 # an older copy of the image, from before the last pull, is pointed out.
 image_containers() {
-    local name=$1 containers=$2 id ref image_id container state compose note
+    local name=$1 id ref image_id container state compose note
 
     id=$(docker image inspect --format '{{.Id}}' "$name")
 
-    while IFS='|' read -r ref image_id container state compose; do
-        # The container may name the image as docker.io/library/nginx
-        # or just nginx, with no tag meaning latest
-        ref=${ref#docker.io/}
-        ref=${ref#library/}
-        if [[ ${ref##*/} != *:* ]]; then
-            ref+=:latest
-        fi
+    while IFS='|' read -r ref image_id container state compose _; do
         if [[ $ref != "$name" ]]; then
             continue
         fi
@@ -409,8 +428,8 @@ image_containers() {
         if [[ $image_id != "$id" ]]; then
             note=", uses an older copy: recreate it"
         fi
-        printf '    %s (%s%s)%s\n' "${container#/}" "$state" "$note" "${compose:+ $compose}"
-    done <<<"$containers"
+        printf '    %s (%s%s)%s\n' "$container" "$state" "$note" "${compose:+ $compose}"
+    done <<<"$docker_containers"
 }
 
 # Shows which images on this machine have a newer version out, and which
@@ -420,7 +439,7 @@ image_containers() {
 # Up to 8 images are checked at the same time, each writing its answer to
 # its own file, so the list still comes out in order.
 check_images() {
-    local images i width=0 results containers
+    local images i width=0 results message action
 
     mapfile -t images < <(docker images --format '{{.Repository}}:{{.Tag}}' |
         grep -v '<none>' | sort -u)
@@ -439,14 +458,91 @@ check_images() {
     done
     wait
 
-    containers=$(list_containers)
+    docker_containers=$(list_containers)
 
+    # Each answer is a line to show, and maybe a second one saying what an
+    # upgrade would do, which upgrade_images picks up later
     for i in "${!images[@]}"; do
-        printf '%-*s  %s\n' "$width" "${images[i]}" "$(<"$results/$i")"
-        image_containers "${images[i]}" "$containers"
+        message="" action=""
+        { read -r message; read -r action; } <"$results/$i"
+
+        printf '%-*s  %s\n' "$width" "${images[i]}" "$message"
+        image_containers "${images[i]}"
+
+        if [[ -n $action ]]; then
+            image_upgrades+=("${images[i]}|$action")
+        fi
     done
 
     rm -rf "$results"
+}
+
+ask() {
+    local answer
+
+    read -rp "$1 [y/N] " answer
+    [[ $answer == [yY]* ]]
+}
+
+# Upgrades the services of one compose project that use the image. Compose
+# labels each container with its project, files and folder, so we can run
+# the same compose command you would.
+upgrade_project() {
+    local name=$1 action=$2 project=$3 services files workdir file compose
+
+    mapfile -t services < <(awk -F '|' -v n="$name" -v p="$project" \
+        '$1 == n && $6 == p {print $7}' <<<"$docker_containers" | sort -u)
+    IFS='|' read -r _ _ _ _ files _ _ workdir < <(awk -F '|' -v n="$name" -v p="$project" \
+        '$1 == n && $6 == p' <<<"$docker_containers" | head -n 1)
+    IFS=, read -ra files <<<"$files"
+
+    compose=(docker compose --progress plain -p "$project" --project-directory "$workdir")
+    for file in "${files[@]}"; do
+        if [[ ! -f $file ]]; then
+            echo "Skipping $project: $file is gone"
+            return 0
+        fi
+        compose+=(-f "$file")
+    done
+
+    ask "Pull the newer $name and recreate ${services[*]} in $project?" || return 0
+
+    step "Pulling $name for $project" "${compose[@]}" pull "${services[@]}" &&
+        step "Recreating ${services[*]} in $project" "${compose[@]}" up -d "${services[@]}"
+}
+
+# Offers to upgrade what uses the images that have a newer version out.
+# Only Docker Compose services are upgraded: a container started by hand
+# can't be made again with the same options. It asks before each one, so
+# with no one to ask, like when run from cron, it does nothing.
+upgrade_images() {
+    local upgrade name action projects project skipped container
+
+    if ((${#image_upgrades[@]} == 0)); then
+        return 0
+    fi
+
+    if [[ ! -t 0 ]]; then
+        warn "Not upgrading images: there is no terminal to ask before each one"
+        return 0
+    fi
+
+    for upgrade in "${image_upgrades[@]}"; do
+        name=${upgrade%%|*}
+        action=${upgrade#*|}
+
+        mapfile -t skipped < <(awk -F '|' -v n="$name" \
+            '$1 == n && $6 == "" {print $3}' <<<"$docker_containers")
+        for container in "${skipped[@]}"; do
+            echo "Skipping $container: it was not started by Docker Compose"
+        done
+
+        mapfile -t projects < <(awk -F '|' -v n="$name" \
+            '$1 == n && $6 != "" {print $6}' <<<"$docker_containers" | sort -u)
+        for project in "${projects[@]}"; do
+            upgrade_project "$name" "$action" "$project"
+        done
+    done
 }
 
 # Kernel modules like the NVIDIA driver are built by DKMS for each kernel.
@@ -516,6 +612,10 @@ run() {
 
     if ((check_docker_images)) && docker_ready; then
         step "Looking for newer Docker images" check_images
+
+        if ((upgrade_docker_images)); then
+            upgrade_images
+        fi
     fi
 
     if have dkms; then
@@ -562,6 +662,11 @@ main() {
             ;;
         -i | --images)
             check_docker_images=1
+            shift
+            ;;
+        --upgrade-images)
+            check_docker_images=1
+            upgrade_docker_images=1
             shift
             ;;
         -v | --version)
