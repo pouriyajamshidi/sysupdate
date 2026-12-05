@@ -57,7 +57,7 @@ warn() {
 }
 
 rule() {
-    printf '%s%s%s\n' "$dim" "$(printf '━%.0s' {1..70})" "$nocolor"
+    printf '%s%s%s\n' "$blue" "$(printf '━%.0s' {1..70})" "$nocolor"
 }
 
 # Starts a new part of the run with its title in a colored band across
@@ -1090,8 +1090,9 @@ run() {
 
     # prepare_log looks for the "sysupdate - " line to tell runs apart
     rule
-    printf '%ssysupdate%s - %s on %s %s(version %s)%s\n' \
-        "$bold" "$nocolor" "$(date '+%F %T')" "$HOSTNAME" "$dim" "$VERSION" "$nocolor"
+    printf '%ssysupdate%s - %s on %s%s%s %s(version %s)%s\n' \
+        "$magenta$bold" "$nocolor" "$(date '+%F %T')" "$bold" "$HOSTNAME" "$nocolor" \
+        "$dim" "$VERSION" "$nocolor"
     rule
 
     if ((update_packages)); then
