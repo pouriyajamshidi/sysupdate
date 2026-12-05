@@ -37,6 +37,9 @@ upgrade_docker_images=0
 assume_yes=0
 docker_containers=""
 image_upgrades=()
+step_labels=()
+step_seconds=()
+step_failed=()
 
 have() {
     command -v "$1" >/dev/null 2>&1
@@ -79,17 +82,50 @@ ask() {
     [[ $answer == [yY]* ]]
 }
 
+# Runs one step of the update under a heading, and notes how it went and
+# how long it took for the summary at the end
 step() {
-    local label=$1
+    local label=$1 started=$SECONDS failed=0
     shift
 
     printf '\n%s▸ %s%s\n' "$cyan$bold" "$label" "$nocolor"
 
-    if ! "$@"; then
+    "$@" || failed=1
+
+    step_labels+=("$label")
+    step_seconds+=($((SECONDS - started)))
+    step_failed+=("$failed")
+
+    if ((failed)); then
         failures=$((failures + 1))
         printf '\n%s✗ %s failed%s\n' "$red$bold" "$label" "$nocolor"
         return 1
     fi
+}
+
+# Lists every step that ran with a mark for how it went and how long it took
+summary() {
+    local i width=0 mark
+
+    if ((${#step_labels[@]} == 0)); then
+        return 0
+    fi
+
+    for i in "${!step_labels[@]}"; do
+        if ((${#step_labels[i]} > width)); then
+            width=${#step_labels[i]}
+        fi
+    done
+
+    printf '\n%sSummary%s\n' "$bold" "$nocolor"
+    for i in "${!step_labels[@]}"; do
+        mark="$green✓$nocolor"
+        if ((step_failed[i])); then
+            mark="$red✗$nocolor"
+        fi
+        printf '  %s %-*s  %s%6s%s\n' "$mark" "$width" "${step_labels[i]}" \
+            "$dim" "$(duration "${step_seconds[i]}")" "$nocolor"
+    done
 }
 
 usage() {
@@ -848,12 +884,14 @@ run() {
         fi
     fi
 
+    summary
+
     if reboot_required; then
         warn "A reboot is required"
     fi
 
     if ((failures)); then
-        printf '\n%s✗ Finished in %s with %s failed step(s)%s\n' \
+        printf '\n%s✗ Finished in %s with %s problem(s)%s\n' \
             "$red$bold" "$(duration $((SECONDS - started)))" "$failures" "$nocolor"
     else
         printf '\n%s✓ Finished in %s%s\n' \
