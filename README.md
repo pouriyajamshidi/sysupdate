@@ -230,8 +230,7 @@ Vacuuming done, freed 1.1G of archived journals
 
 ! A reboot is required
 
-✓ Finished in 1m 36s
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ ✓ FINISHED  in 1m 36s ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ```
 
 ## Supported Operating Systems/Distros

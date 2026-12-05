@@ -63,17 +63,27 @@ rule() {
     printf '%s%s%s\n' "$blue" "$(printf '━%.0s' {1..70})" "$nocolor"
 }
 
-# Starts a new part of the run with its title in a colored band across
-# the screen, so it is easy to see where each part begins. Each part gets
-# the next color, and the steps in it use that color too.
+# Starts a new part of the run with its title in a colored band, so it is
+# easy to see where each part begins. Each part gets the next color, and
+# the steps in it use that color too.
 section() {
-    local title=" ${1^^} " colors=("$blue" "$magenta" "$cyan")
+    local colors=("$blue" "$magenta" "$cyan")
 
     section_color=${colors[sections % ${#colors[@]}]}
     section_title=$1
     sections=$((sections + 1))
-    printf '\n%s%s%s%s %s%s\n' "$section_color$bold$reverse" "$title" "$nocolor" \
-        "$section_color" "$(printf '━%.0s' $(seq $((69 - ${#title}))))" "$nocolor"
+    band "$section_color" " ${1^^} "
+}
+
+# Prints the text in a colored band, then the rest of the text, if any,
+# and a line of the same color across the screen, like:
+#  SNAPS  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+band() {
+    local color=$1 text=$2 rest=${3:-}
+
+    printf '\n%s%s%s%s%s%s %s%s\n' "$color$bold$reverse" "$text" "$nocolor" \
+        "$color$bold" "$rest" "$nocolor$color" \
+        "$(printf '━%.0s' $(seq $((69 - ${#text} - ${#rest}))))" "$nocolor"
 }
 
 # Turns seconds into something like 45s or 2m 13s
@@ -1115,7 +1125,7 @@ reboot_required() {
 }
 
 run() {
-    local started=$SECONDS
+    local started=$SECONDS took
 
     # prepare_log looks for the "sysupdate - " line to tell runs apart
     rule
@@ -1181,15 +1191,13 @@ run() {
         warn "A reboot is required"
     fi
 
+    took=$(duration $((SECONDS - started)))
     if ((failures)); then
-        printf '\n%s✗ Finished in %s with %s problem(s)%s\n' \
-            "$red$bold" "$(duration $((SECONDS - started)))" "$failures" "$nocolor"
+        band "$red" " ✗ FINISHED " " in $took with $failures problem(s)"
     else
-        printf '\n%s✓ Finished in %s%s\n' \
-            "$green$bold" "$(duration $((SECONDS - started)))" "$nocolor"
+        band "$green" " ✓ FINISHED " " in $took"
     fi
 
-    rule
     return $((failures > 0))
 }
 
