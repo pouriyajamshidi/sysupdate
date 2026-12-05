@@ -42,6 +42,7 @@ clean_docker=0
 clean_docker_volumes=0
 check_docker_images=0
 upgrade_docker_images=0
+prune_images=0
 assume_yes=0
 docker_containers=""
 image_upgrades=()
@@ -601,6 +602,7 @@ docker_running() {
 
 prune_docker() {
     if ask "Remove stopped containers, dangling images, unused networks and the build cache?"; then
+        prune_images=1
         clean "Removing stopped containers" docker container prune -f
         clean "Removing dangling images" docker image prune -f
         clean "Removing unused networks" docker network prune -f
@@ -1234,6 +1236,13 @@ run() {
 
             if ((upgrade_docker_images)); then
                 upgrade_images
+            fi
+
+            # Upgrades that pull a newer image under the same tag leave the
+            # old one behind with no tag. The prune above ran too early to
+            # catch it, so if it was allowed, do it again.
+            if ((prune_images)) && [[ -n $(docker images -qf dangling=true) ]]; then
+                clean "Removing images the upgrades left behind" docker image prune -f
             fi
         fi
     fi
