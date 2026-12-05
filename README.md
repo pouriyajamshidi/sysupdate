@@ -91,7 +91,7 @@ sudo sysupdate --docker
 
 With `--yes` it does not ask, which is what you want from `cron`, where there is no one to answer and the answer is taken as no.
 
-`--docker` only removes what Docker itself considers reclaimable: stopped containers, dangling images, unused networks and the build cache. Volumes are behind their own flag since that is where data lives — `--docker-volumes` prunes unused *anonymous* volumes and leaves named ones alone. Note that Docker older than 23.0 also removed named volumes with that same command, so check your version before using it on an old host.
+`--docker` only removes what Docker itself considers reclaimable: stopped containers, dangling images, unused networks and the build cache. Volumes are behind their own flag since that is where data lives. `--docker-volumes` prunes unused *anonymous* volumes and leaves named ones alone. Note that Docker older than 23.0 also removed named volumes with that same command, so check your version before using it on an old host.
 
 To see which of your Docker images have a newer version out:
 
