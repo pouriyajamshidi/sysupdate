@@ -1471,11 +1471,11 @@ choose_upgrade() {
 # changed first, and put back if the upgrade fails.
 #
 # The old compose files are kept in a folder of the run's docker folder,
-# so --revert can put them back. The old image gets a tag of its own, so
-# the prune at the end of the run does not remove it.
+# with the digest of the old image, so --revert can put them back and pull
+# the exact image the services ran before. The image itself is not kept.
 upgrade_project() {
     local name=$1 action=$2 major=$3 project=$4 services files workdir file compose
-    local tag="" backups old_id keep
+    local tag="" backups digest
 
     mapfile -t services < <(awk -F '|' -v n="$name" -v p="$project" \
         '$1 == n && $6 == p {print $7}' <<<"$docker_containers" | sort -u)
@@ -1503,14 +1503,18 @@ upgrade_project() {
         return 0
     fi
 
-    old_id=$(docker image inspect --format '{{.Id}}' "$name")
-    keep=sysupdate-undo:${undo_run##*/}-${backups##*/}
-    docker tag "$old_id" "$keep"
+    # Like nginx@sha256:..., the name the registry knows this image by
+    digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$name" 2>/dev/null)
 
     if step "Pulling ${name%:*}:${tag:-${name##*:}} for $project" "${compose[@]}" pull "${services[@]}" &&
         step "Recreating ${services[*]} in $project" "${compose[@]}" up -d "${services[@]}"; then
-        printf '%s|%s|%s|%s|%s|%s\n' "$name" "$project" "$workdir" \
-            "$(IFS=,; echo "${files[*]}")" "${services[*]}" "$keep" >"$backups/info"
+        if [[ -n $digest ]]; then
+            printf '%s|%s|%s|%s|%s|%s\n' "$name" "$project" "$workdir" \
+                "$(IFS=,; echo "${files[*]}")" "${services[*]}" "$digest" >"$backups/info"
+        else
+            echo "$name has no digest from a registry, so --revert can't put it back"
+            rm -rf "$backups"
+        fi
         return 0
     fi
 
@@ -1520,7 +1524,6 @@ upgrade_project() {
             "${compose[@]}" up -d "${services[@]}"
     fi
 
-    docker rmi "$keep" >/dev/null
     rm -rf "$backups"
 }
 
@@ -1895,12 +1898,12 @@ put_back() {
 }
 
 # Asks before putting back the image a compose project was upgraded from:
-# its compose files go back, the image name points to the old image
-# again, and the services are recreated with it
+# its compose files go back, the old image is pulled by its digest and
+# given its name again, and the services are recreated with it
 revert_compose() {
-    local dir=$1 name project workdir files services keep file compose
+    local dir=$1 name project workdir files services digest file compose
 
-    IFS='|' read -r name project workdir files services keep <"$dir/info"
+    IFS='|' read -r name project workdir files services digest <"$dir/info"
     IFS=, read -ra files <<<"$files"
 
     ask "Put back $name for $services in $project?" || return 0
@@ -1913,18 +1916,18 @@ revert_compose() {
     restore_files "$dir" "${files[@]}"
     # shellcheck disable=SC2086 # services is a list of names
     if step "Putting back $name for $services in $project" \
-        put_back_image "$keep" "$name" "${compose[@]}" up -d $services; then
+        put_back_image "$digest" "$name" "${compose[@]}" up -d $services; then
         rm -rf "$dir"
     fi
 }
 
-# Points the image name to the kept image, runs the compose command, then
-# removes the tag that kept the image. If the command fails, the tag stays,
-# so it can be tried again.
+# Pulls the old image by its digest, which gets the exact image even when
+# a newer one came under the same tag, like latest, then gives it its name
+# again and runs the compose command
 put_back_image() {
-    local keep=$1 name=$2
+    local digest=$1 name=$2
 
-    docker tag "$keep" "$name" && "${@:3}" && docker rmi "$keep" >/dev/null
+    docker pull "$digest" && docker tag "$digest" "$name" && "${@:3}"
 }
 
 # Each run keeps a copy of what it changes in a folder of its own, named
@@ -1952,22 +1955,8 @@ finish_undo() {
 
     rmdir "$undo_run" 2>/dev/null
     saved_runs | head -n -3 | while read -r run; do
-        drop_run "$run"
+        rm -rf "$run"
     done
-}
-
-# Removes a run's folder, and the tags that kept its old Docker images
-drop_run() {
-    local info keep
-
-    for info in "$1"/docker/*/info; do
-        if [[ -f $info ]] && have docker; then
-            IFS='|' read -r _ _ _ _ _ keep <"$info"
-            docker rmi "$keep" >/dev/null 2>&1
-        fi
-    done
-
-    rm -rf "$1"
 }
 
 # Prints the folder of each run that saved something, oldest first

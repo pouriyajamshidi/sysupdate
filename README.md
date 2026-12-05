@@ -210,7 +210,7 @@ What can be put back:
 - System packages on Fedora, RHEL and the like, by undoing the changes the run made with `dnf history undo` (or `yum`). For that, dnf needs the old versions from the package sources. RHEL, Rocky, Alma and the like keep them, but Fedora only keeps the newest, so there it usually fails, and says so.
 - GitHub tools, both the ones that were unpacked and put in place of the old program, and the ones that came from a `.deb`
 - sysupdate itself, after `--self`
-- Docker Compose services, after `--upgrade-images`: the compose files are put back, and the services are recreated with the exact image they ran before, even when the newer one came under the same tag, like `latest`. The old image is kept with a `sysupdate-undo` tag until its run is no longer kept, so the cleanup does not remove it. Putting back an image does not undo changes the new version made to the data it keeps, like a database moving its files to a new format.
+- Docker Compose services, after `--upgrade-images`: the compose files are put back, and the services are recreated with the exact image they ran before, even when the newer one came under the same tag, like `latest`. The old image itself is not kept, only its digest, the exact name the registry knows it by, like `nginx@sha256:...`, and it is pulled again by that. A registry that deletes old images can't give it back, and an image you built yourself has no digest, so neither can be put back. Putting back an image does not undo changes the new version made to the data it keeps, like a database moving its files to a new format.
 
 ## What it does
 
