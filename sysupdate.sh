@@ -264,10 +264,13 @@ registry_token() {
 }
 
 # Prints every tag of the image, one per line. Big repos send their tags
-# in pages, with a "link" header pointing to the next one.
+# in pages, with a "link" header pointing to the next one. We ask for one
+# huge page first, since fetching grafana/loki's 28k tags 1000 at a time
+# takes 40s. Registries that refuse pages that big, like public.ecr.aws,
+# get asked again for pages of 1000.
 registry_tags() {
-    local token=$1 url="https://$image_registry/v2/$image_repo/tags/list?n=1000"
-    local out auth=() pages=0
+    local token=$1 tags_url="https://$image_registry/v2/$image_repo/tags/list"
+    local url="$tags_url?n=100000" out auth=() pages=0
 
     if [[ -n $token ]]; then
         auth=(-H "Authorization: Bearer $token")
@@ -275,7 +278,14 @@ registry_tags() {
 
     while [[ -n $url ]] && ((pages++ < 50)); do
         out=$(curl -sL --max-time 30 -D - "${auth[@]}" "$url") || return 1
-        grep -q '"tags"' <<<"$out" || return 1
+
+        if ! grep -q '"tags"' <<<"$out"; then
+            if [[ $url == "$tags_url?n=100000" ]]; then
+                url="$tags_url?n=1000"
+                continue
+            fi
+            return 1
+        fi
 
         tr -d '\r\n ' <<<"$out" | grep -o '"tags":\[[^]]*\]' |
             sed 's/^"tags":\[//; s/\]$//' | tr ',' '\n' | tr -d '"'
