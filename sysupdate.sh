@@ -521,6 +521,19 @@ tag_shape() {
     printf '^%s$\n' "$(sed -E 's/\./\\./g; s/[0-9]+/[0-9]+/g' <<<"$1")"
 }
 
+# Ubuntu's LTS releases are the .04 of even years, like 22.04 and 24.04.
+# If we are on one, only the next LTS is worth knowing about, not 24.10.
+# Gets the tags on stdin and passes on the ones to compare with.
+ubuntu_lts_tags() {
+    local lts='^[0-9]*[02468]\.04$'
+
+    if [[ $image_repo == *library/ubuntu && $image_tag =~ $lts ]]; then
+        grep -E "$lts"
+    else
+        cat
+    fi
+}
+
 # Picks the newest of the given tags, both in the same major version as
 # the tag we have and overall. Fails if we already have the newest.
 # A newer tag in the same major is also given on a second line, for
@@ -578,7 +591,7 @@ check_image() {
             return 0
         fi
 
-        newer_tags "$image_tag" "$(grep -E "$shape" <<<"$tags")" && return 0
+        newer_tags "$image_tag" "$(grep -E "$shape" <<<"$tags" | ubuntu_lts_tags)" && return 0
     fi
 
     remote=$(registry_digest "$token")
