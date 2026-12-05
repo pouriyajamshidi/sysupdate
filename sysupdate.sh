@@ -529,16 +529,30 @@ save_debs() {
     fi
 }
 
+# dnf and yum keep a history of what they change, and can undo each
+# change, so the IDs of the ones this run makes are noted for --revert
 update_rpm() {
-    local manager=yum
+    local manager=yum first last
 
     if have dnf; then
         manager=dnf
     fi
 
+    first=$(last_transaction "$manager")
     step "Upgrading packages" "$manager" upgrade -y --refresh
     clean "Removing unused packages" "$manager" autoremove -y
+    last=$(last_transaction "$manager")
+
+    if [[ $last != "$first" ]]; then
+        seq $((${first:-0} + 1)) "$last" >"$undo_run/transactions"
+    fi
+
     clean "Cleaning the package cache" "$manager" clean all
+}
+
+# Prints the ID of the newest dnf or yum transaction, like 42
+last_transaction() {
+    LC_ALL=C "$1" history info last 2>/dev/null | awk -F ': *' '/^Transaction ID/ {print $2}'
 }
 
 update_arch() {
@@ -1745,6 +1759,10 @@ revert() {
         revert_debs "$run/packages"
     fi
 
+    if [[ -f $run/transactions ]]; then
+        revert_transactions "$run/transactions"
+    fi
+
     if [[ -f $run/files.list ]]; then
         revert_files "$run"
     fi
@@ -1814,6 +1832,35 @@ put_back_debs() {
 
     echo
     echo "The next run upgrades them again. To keep one where it is: apt-mark hold NAME"
+}
+
+# Shows what each dnf or yum transaction the run made changed, and asks
+# before undoing it, newest first. To undo, dnf needs the old versions
+# from the package sources. RHEL and the like keep them, Fedora does not,
+# so there it can fail. The ones left are written back to the list.
+revert_transactions() {
+    local file=$1 manager=yum ids id left=()
+
+    if have dnf; then
+        manager=dnf
+    fi
+
+    mapfile -t ids < <(tac "$file")
+    for id in "${ids[@]}"; do
+        echo
+        LC_ALL=C "$manager" history info "$id" | sed -n '/^Packages Altered:/I,$p'
+
+        if ! ask "Undo $manager transaction $id?" ||
+            ! step "Undoing $manager transaction $id" "$manager" history undo -y "$id"; then
+            left+=("$id")
+        fi
+    done
+
+    if ((${#left[@]})); then
+        printf '%s\n' "${left[@]}" | tac >"$file"
+    else
+        rm "$file"
+    fi
 }
 
 # Asks before putting back each file the run replaced. The ones left are
