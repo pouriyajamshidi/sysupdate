@@ -204,7 +204,7 @@ core22 revision 1033 removed
 Vacuuming done, freed 1.1G of archived journals
  ✓ DONE  in 1s
 
- TOOLCHAINS AND CACHES  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ TOOLCHAINS  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 ▸ yourname: rustup update
 ...

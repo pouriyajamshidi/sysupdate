@@ -469,6 +469,8 @@ find_user() {
 }
 
 update_user_tools() {
+    local before=${#step_labels[@]}
+
     user_tool rustup "rustup update"
     user_tool choosenim "choosenim update self"
     user_tool choosenim "choosenim update devel"
@@ -488,15 +490,25 @@ update_user_tools() {
     if [[ -f $user_home/.config/uv/uv-receipt.json ]]; then
         user_tool uv "uv self update"
     fi
+
+    if ((${#step_labels[@]} == before)); then
+        echo "No toolchains found for $TARGET_USER"
+    fi
 }
 
 # Only cleans what is safe to lose: the go build cache is rebuilt as needed,
 # and uv prune keeps what is still in use. The go module cache and the rest
 # of the uv cache are left alone, so nothing has to be downloaded again.
 clean_user_caches() {
+    local before=${#step_labels[@]}
+
     user_tool go "go clean -cache"
     user_tool uv "uv cache prune"
     user_tool pip "pip cache purge"
+
+    if ((${#step_labels[@]} == before)); then
+        echo "No go, uv or pip found for $TARGET_USER"
+    fi
 }
 
 docker_running() {
@@ -1118,17 +1130,15 @@ run() {
             journalctl --vacuum-time="$JOURNAL_KEEP"
     fi
 
-    if ((update_toolchains || clean_caches)); then
-        section "Toolchains and caches"
+    if ((update_toolchains || clean_caches)) && find_user; then
+        if ((update_toolchains)); then
+            section "Toolchains"
+            update_user_tools
+        fi
 
-        if find_user; then
-            if ((update_toolchains)); then
-                update_user_tools
-            fi
-
-            if ((clean_caches)); then
-                clean_user_caches
-            fi
+        if ((clean_caches)); then
+            section "Caches"
+            clean_user_caches
         fi
     fi
 
