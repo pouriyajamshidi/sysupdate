@@ -1931,11 +1931,17 @@ put_back_image() {
 }
 
 # Each run keeps a copy of what it changes in a folder of its own, named
-# after when it started, so --revert can put it back
+# after when it started, so --revert can put it back. If a run started in
+# the same second, its folder is there already, so wait for the next one.
 prepare_undo() {
-    undo_run=$UNDO_DIR/$(date +%F_%H-%M-%S)
-    mkdir -p "$undo_run"
+    mkdir -p "$UNDO_DIR"
     chmod 700 "$UNDO_DIR"
+
+    undo_run=$UNDO_DIR/$(date +%F_%H-%M-%S)
+    until mkdir "$undo_run" 2>/dev/null; do
+        sleep 1
+        undo_run=$UNDO_DIR/$(date +%F_%H-%M-%S)
+    done
 }
 
 # Keeps a copy of a file that is about to be replaced, in the same place
