@@ -320,23 +320,50 @@ newer_tags() {
     fi
 }
 
+# The digest of the image the registry has under our tag. Docker keeps
+# the digest of every image it pulls, so if ours differs, a newer image
+# is out under the same tag.
+registry_digest() {
+    local token=$1 auth=()
+
+    if [[ -n $token ]]; then
+        auth=(-H "Authorization: Bearer $token")
+    fi
+
+    curl -sIL --max-time 20 "${auth[@]}" \
+        -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+        "https://$image_registry/v2/$image_repo/manifests/$image_tag" |
+        tr -d '\r' | grep -i '^docker-content-digest:' | tail -n 1 | cut -d ' ' -f 2
+}
+
+# Prints what is out for one image. A version tag is first compared with
+# newer tags. If there are none, or the tag is not a version (latest,
+# bookworm-slim, 3-slim), the image is compared with the one the registry
+# has under the same tag. That also catches rebuilds of the same version.
 check_image() {
-    local token tags shape
+    local token tags shape remote
 
     parse_image "$1"
-
-    if ! shape=$(tag_shape "$image_tag"); then
-        echo "not a version tag, skipped"
-        return 0
-    fi
-
     token=$(registry_token)
-    if ! tags=$(registry_tags "$token") || [[ -z $tags ]]; then
-        echo "could not check"
-        return 0
+
+    if shape=$(tag_shape "$image_tag"); then
+        if ! tags=$(registry_tags "$token") || [[ -z $tags ]]; then
+            echo "could not check"
+            return 0
+        fi
+
+        newer_tags "$image_tag" "$(grep -E "$shape" <<<"$tags")" && return 0
     fi
 
-    newer_tags "$image_tag" "$(grep -E "$shape" <<<"$tags")" || echo "up to date"
+    remote=$(registry_digest "$token")
+
+    if [[ -z $remote ]]; then
+        echo "could not check"
+    elif docker image inspect --format '{{join .RepoDigests " "}}' "$1" | grep -qF "$remote"; then
+        echo "up to date"
+    else
+        echo "newer image out under the same tag"
+    fi
 }
 
 # Shows which images on this machine have a newer version out. Nothing is

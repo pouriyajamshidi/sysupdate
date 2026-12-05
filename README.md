@@ -80,10 +80,11 @@ sudo sysupdate --images
 curlimages/curl:8.22.0    8.22.0 -> 8.23.0
 grafana/grafana:12.1.0    12.1.0 -> 12.3.2 (13.0.1 also out)
 golang:1.27.4             up to date
-debian:bookworm-slim      not a version tag, skipped
+debian:bookworm-slim      newer image out under the same tag
+myapp:latest              could not check
 ```
 
-The registry comes from the image name, so Docker Hub, `ghcr.io`, `quay.io`, `lscr.io`, `gcr.io`, `registry.k8s.io` and any other registry that lets anyone read public images all work. A tag is only compared with tags of the same shape, so `1.27.4-alpine3.24` is never told to move to a Debian based tag. When a new major version is out, you see both the newest in your current major and the newest overall. Nothing is pulled or restarted, since your containers may be run from compose files anywhere on the disk.
+The registry comes from the image name, so Docker Hub, `ghcr.io`, `quay.io`, `lscr.io`, `gcr.io`, `registry.k8s.io` and any other registry that lets anyone read public images all work. A tag is only compared with tags of the same shape, so `1.27.4-alpine3.24` is never told to move to a Debian based tag. When a new major version is out, you see both the newest in your current major and the newest overall. Tags that are not a version, like `latest`, `bookworm-slim` or `3-slim`, are checked by comparing your image with the one the registry has under that tag. The same is done for a version tag that is already the newest, which catches rebuilds of that version. Images you built yourself, or that need a password to read, show as "could not check". Nothing is pulled or restarted, since your containers may be run from compose files anywhere on the disk.
 
 ## What it does
 
