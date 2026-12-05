@@ -153,11 +153,14 @@ What to run:
                     or restarted)
       --upgrade-images
                     the above, then offer to upgrade the Docker Compose
-                    services that use them, asking before each one
+                    services that use them, asking before each one. A new
+                    major version is only offered if you turn down the
+                    smaller upgrade, or there is none
 
 Settings:
   -u, --user USER   whose toolchains to update (default: $SUDO_USER)
-  -y, --yes         answer yes to every question, like when run from cron
+  -y, --yes         answer yes to every question, like when run from cron,
+                    except moving to a new major version
   -v, --version     show the version
   -h, --help        show this help
 
@@ -556,8 +559,8 @@ version_tag() {
 
 # Picks the newest of the given tags, both in the same major version as
 # the tag we have and overall. Fails if we already have the newest.
-# A newer tag in the same major is also given on a second line, for
-# upgrade_images. A new major is only shown, since it can break things.
+# For upgrade_images, a newer tag in the same major is given on a second
+# line, and a new major on a third.
 #
 # Only the version a tag starts with counts. So for CUDA's
 # 12.4.1-runtime-ubuntu22.04, a newer CUDA is an upgrade, but the same
@@ -574,13 +577,11 @@ newer_tags() {
     newest=$(version_tag "$(tail -n 1 <<<"$versions")" "$rest" "$tags")
 
     if [[ $same != "$tag" && $newest != "$same" ]]; then
-        echo "$tag → $same ($newest also out)"
-        echo "tag $same"
+        printf '%s\n' "$tag → $same ($newest also out)" "tag $same" "$newest"
     elif [[ $same != "$tag" ]]; then
-        echo "$tag → $same"
-        echo "tag $same"
+        printf '%s\n' "$tag → $same" "tag $same"
     elif [[ $newest != "$tag" ]]; then
-        echo "up to date ($newest also out)"
+        printf '%s\n' "up to date ($newest also out)" "" "$newest"
     else
         return 1
     fi
@@ -609,7 +610,7 @@ registry_digest() {
 # A new major version being out is noted, but the rebuild is still checked,
 # since images like ubuntu:24.04 are rebuilt often with security fixes.
 check_image() {
-    local token tags shape remote message="" note=""
+    local token tags shape remote message="" action="" major="" note=""
 
     parse_image "$1"
     token=$(registry_token)
@@ -620,11 +621,12 @@ check_image() {
             return 0
         fi
 
-        message=$(newer_tags "$image_tag" "$(grep -E "$shape" <<<"$tags" | ubuntu_lts_tags)")
+        { read -r message; read -r action; read -r major; } < <(
+            newer_tags "$image_tag" "$(grep -E "$shape" <<<"$tags" | ubuntu_lts_tags)")
 
         # A newer tag in our major, shown as "1.2 → 1.3"
         if [[ -n $message && $message != "up to date"* ]]; then
-            echo "$message"
+            printf '%s\n' "$message" "$action" "$major"
             return 0
         fi
 
@@ -635,13 +637,15 @@ check_image() {
     remote=$(registry_digest "$token")
 
     if [[ -z $remote ]]; then
-        echo "could not check$note"
+        message="could not check$note"
     elif grep -qF "$remote" < <(docker image inspect --format '{{join .RepoDigests " "}}' "$1"); then
-        echo "up to date$note"
+        message="up to date$note"
     else
-        echo "newer image out under the same tag$note"
-        echo "pull"
+        message="newer image out under the same tag$note"
+        action=pull
     fi
+
+    printf '%s\n' "$message" "$action" "$major"
 }
 
 # One line per container with the image it was made from, the ID of that
@@ -698,7 +702,7 @@ image_containers() {
 # Up to 8 images are checked at the same time, each writing its answer to
 # its own file, so the list still comes out in order.
 check_images() {
-    local images i width=0 results message action color
+    local images i width=0 results message action major color
 
     mapfile -t images < <(docker images --format '{{.Repository}}:{{.Tag}}' |
         grep -v '<none>' | sort -u)
@@ -719,11 +723,11 @@ check_images() {
 
     docker_containers=$(list_containers)
 
-    # Each answer is a line to show, and maybe a second one saying what an
-    # upgrade would do, which upgrade_images picks up later
+    # Each answer is a line to show, then what an upgrade in the same major
+    # would do and the new major, if any, which upgrade_images picks up later
     for i in "${!images[@]}"; do
-        message="" action=""
-        { read -r message; read -r action; } <"$results/$i"
+        message="" action="" major=""
+        { read -r message; read -r action; read -r major; } <"$results/$i"
 
         case $message in
         "up to date"*) color=$green ;;
@@ -734,8 +738,8 @@ check_images() {
         printf '%-*s  %s%s%s\n' "$width" "${images[i]}" "$color" "$message" "$nocolor"
         image_containers "${images[i]}"
 
-        if [[ -n $action ]]; then
-            image_upgrades+=("${images[i]}|$action")
+        if [[ -n $action || -n $major ]]; then
+            image_upgrades+=("${images[i]}|$action|$major")
         fi
     done
 
@@ -778,9 +782,13 @@ restore_files() {
 # labels each container with its project, files and folder, so we can run
 # the same compose command you would. For a new tag, the compose files are
 # changed first, and put back if the upgrade fails.
+#
+# The upgrade in the same major, or the rebuild, is offered first. A new
+# major version can break things, so it is only offered if that one is
+# turned down or there is none, and --yes never says yes to it.
 upgrade_project() {
-    local name=$1 action=$2 project=$3 services files workdir file compose
-    local tag="" backups
+    local name=$1 action=$2 major=$3 project=$4 services files workdir file compose
+    local where tag="" backups
 
     mapfile -t services < <(awk -F '|' -v n="$name" -v p="$project" \
         '$1 == n && $6 == p {print $7}' <<<"$docker_containers" | sort -u)
@@ -797,11 +805,21 @@ upgrade_project() {
         compose+=(-f "$file")
     done
 
-    if [[ $action == "tag "* ]]; then
+    where="${services[*]} in $project"
+
+    if [[ $action == "tag "* ]] && ask "Upgrade $name to ${action#tag } for $where?"; then
         tag=${action#tag }
-        ask "Upgrade $name to $tag for ${services[*]} in $project?" || return 0
+    elif [[ $action == pull ]] && ask "Pull the newer $name and recreate $where?"; then
+        tag=""
+    elif [[ -z $major ]]; then
+        return 0
+    elif ((assume_yes)); then
+        echo "Not upgrading $name to $major for $where: --yes never says yes to a new major version"
+        return 0
+    elif ask "Upgrade $name to $major, a new major version, for $where?"; then
+        tag=$major
     else
-        ask "Pull the newer $name and recreate ${services[*]} in $project?" || return 0
+        return 0
     fi
 
     backups=$(mktemp -d)
@@ -830,7 +848,7 @@ upgrade_project() {
 # with no one to ask, like when run from cron, it does nothing unless
 # --yes is given.
 upgrade_images() {
-    local upgrade name action projects project skipped container
+    local upgrade name action major projects project skipped container
 
     if ((${#image_upgrades[@]} == 0)); then
         return 0
@@ -842,8 +860,7 @@ upgrade_images() {
     fi
 
     for upgrade in "${image_upgrades[@]}"; do
-        name=${upgrade%%|*}
-        action=${upgrade#*|}
+        IFS='|' read -r name action major <<<"$upgrade"
 
         mapfile -t skipped < <(awk -F '|' -v n="$name" \
             '$1 == n && $6 == "" {print $3}' <<<"$docker_containers")
@@ -854,7 +871,7 @@ upgrade_images() {
         mapfile -t projects < <(awk -F '|' -v n="$name" \
             '$1 == n && $6 != "" {print $6}' <<<"$docker_containers" | sort -u)
         for project in "${projects[@]}"; do
-            upgrade_project "$name" "$action" "$project"
+            upgrade_project "$name" "$action" "$major" "$project"
         done
     done
 }
