@@ -717,15 +717,18 @@ run() {
 }
 
 # Makes sure only root can write to the log, and keeps it from growing
-# forever by keeping only its last 10000 lines, about 50 runs.
+# forever by keeping only the last 100 runs.
 prepare_log() {
-    local keep=10000
+    local keep=100 start
 
     mkdir -p "$(dirname "$LOG_FILE")"
     touch "$LOG_FILE"
 
-    if (($(wc -l <"$LOG_FILE") > keep)); then
-        tail -n "$keep" "$LOG_FILE" >"$LOG_FILE.tmp"
+    # Each run starts with a line of = signs, then "sysupdate - <date>"
+    start=$(grep -n '^sysupdate - ' "$LOG_FILE" | tail -n "$keep" | head -n 1 | cut -d: -f1)
+
+    if ((${start:-0} > 2)); then
+        tail -n +"$((start - 1))" "$LOG_FILE" >"$LOG_FILE.tmp"
         mv "$LOG_FILE.tmp" "$LOG_FILE"
     fi
 
