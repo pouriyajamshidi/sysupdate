@@ -72,6 +72,7 @@ section() {
     section_color=${colors[sections % ${#colors[@]}]}
     section_title=$1
     sections=$((sections + 1))
+    echo
     band "$section_color" " ${1^^} "
 }
 
@@ -81,7 +82,7 @@ section() {
 band() {
     local color=$1 text=$2 rest=${3:-}
 
-    printf '\n%s%s%s%s%s%s %s%s\n' "$color$bold$reverse" "$text" "$nocolor" \
+    printf '%s%s%s%s%s%s %s%s\n' "$color$bold$reverse" "$text" "$nocolor" \
         "$color$bold" "$rest" "$nocolor$color" \
         "$(printf '━%.0s' $(seq $((69 - ${#text} - ${#rest}))))" "$nocolor"
 }
@@ -157,15 +158,16 @@ step() {
     step_sections+=("$section_title")
     step_colors+=("$section_color")
 
-    # The end of each step is a small colored badge, like the section
-    # titles, so it is easy to spot where the step's output stops
+    # Each step ends with a colored band, like the section titles, so it
+    # is easy to spot where the step's output stops
     if ((failed)); then
         failures=$((failures + 1))
-        printf '\n%s ✗ FAILED %s %s%s%s\n' "$red$bold$reverse" "$nocolor" "$red$bold" "$label" "$nocolor"
+        echo
+        band "$red" " ✗ FAILED " " $label"
         return 1
     fi
 
-    printf '%s ✓ DONE %s %sin %s%s\n' "$green$bold$reverse" "$nocolor" "$green" "$(duration "$took")" "$nocolor"
+    band "$green" " ✓ DONE " " in $(duration "$took")"
 }
 
 # Lists every step that ran, under the section it was in, with a badge
@@ -1192,6 +1194,7 @@ run() {
     fi
 
     took=$(duration $((SECONDS - started)))
+    echo
     if ((failures)); then
         band "$red" " ✗ FINISHED " " in $took with $failures problem(s)"
     else
