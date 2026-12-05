@@ -1093,9 +1093,9 @@ upgrade_unused_image() {
     step "Pulling $new" docker pull "$new" || return 0
 
     if [[ -n $tag ]]; then
-        step "Removing $name" docker rmi "$name"
+        clean "Removing $name" docker rmi "$name"
     elif [[ $(docker image inspect --format '{{len .RepoTags}}' "$old_id" 2>/dev/null) == 0 ]]; then
-        step "Removing the old copy of $name" docker rmi "$old_id"
+        clean "Removing the old copy of $name" docker rmi "$old_id"
     fi
 }
 
