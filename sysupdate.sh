@@ -534,17 +534,44 @@ ubuntu_lts_tags() {
     fi
 }
 
+# Prints the version each tag on stdin starts with, like 12.4.1 for
+# 12.4.1-runtime-ubuntu22.04
+tag_version() {
+    sed -E 's/^(v?[0-9]+(\.[0-9]+)*).*/\1/'
+}
+
+# Picks the tag with the given version. It keeps the rest of the tag we
+# have, like ubuntu22.04, if that tag is out. If not, it takes the one
+# with the newest rest, since the tags come sorted.
+version_tag() {
+    local version=$1 rest=$2 tags=$3
+
+    if grep -qxF "$version$rest" <<<"$tags"; then
+        echo "$version$rest"
+    else
+        awk -v v="$version" 'index($0, v) == 1 && substr($0, length(v) + 1) !~ /^[0-9.]/' <<<"$tags" |
+            tail -n 1
+    fi
+}
+
 # Picks the newest of the given tags, both in the same major version as
 # the tag we have and overall. Fails if we already have the newest.
 # A newer tag in the same major is also given on a second line, for
 # upgrade_images. A new major is only shown, since it can break things.
+#
+# Only the version a tag starts with counts. So for CUDA's
+# 12.4.1-runtime-ubuntu22.04, a newer CUDA is an upgrade, but the same
+# CUDA on a newer Ubuntu is not.
 newer_tags() {
-    local tag=$1 tags major same newest
+    local tag=$1 tags version rest versions major same newest
 
     tags=$(printf '%s\n' "$tag" "$2" | sort -uV)
-    major=$(grep -oE '[0-9]+' <<<"$tag" | head -n 1)
-    same=$(grep -E "^v?$major\." <<<"$tags" | tail -n 1)
-    newest=$(tail -n 1 <<<"$tags")
+    version=$(tag_version <<<"$tag")
+    rest=${tag#"$version"}
+    versions=$(tag_version <<<"$tags" | sort -uV)
+    major=$(grep -oE '[0-9]+' <<<"$version" | head -n 1)
+    same=$(version_tag "$(grep -E "^v?$major\." <<<"$versions" | tail -n 1)" "$rest" "$tags")
+    newest=$(version_tag "$(tail -n 1 <<<"$versions")" "$rest" "$tags")
 
     if [[ $same != "$tag" && $newest != "$same" ]]; then
         echo "$tag → $same ($newest also out)"
