@@ -29,6 +29,7 @@ fi
 failures=0
 sections=0
 section_color=$cyan
+section_title=""
 user_home=""
 user_bin=""
 update_packages=0
@@ -47,6 +48,8 @@ image_upgrades=()
 step_labels=()
 step_seconds=()
 step_failed=()
+step_sections=()
+step_colors=()
 
 have() {
     command -v "$1" >/dev/null 2>&1
@@ -67,6 +70,7 @@ section() {
     local title=" ${1^^} " colors=("$blue" "$magenta" "$cyan")
 
     section_color=${colors[sections % ${#colors[@]}]}
+    section_title=$1
     sections=$((sections + 1))
     printf '\n%s%s%s%s %s%s\n' "$section_color$bold$reverse" "$title" "$nocolor" \
         "$section_color" "$(printf '━%.0s' $(seq $((69 - ${#title}))))" "$nocolor"
@@ -140,6 +144,8 @@ step() {
     step_labels+=("$label")
     step_seconds+=("$took")
     step_failed+=("$failed")
+    step_sections+=("$section_title")
+    step_colors+=("$section_color")
 
     # The end of each step is a small colored badge, like the section
     # titles, so it is easy to spot where the step's output stops
@@ -152,9 +158,11 @@ step() {
     printf '%s ✓ DONE %s %sin %s%s\n' "$green$bold$reverse" "$nocolor" "$green" "$(duration "$took")" "$nocolor"
 }
 
-# Lists every step that ran with a mark for how it went and how long it took
+# Lists every step that ran, under the section it was in, with a badge
+# for how it went and a dotted line to how long it took, like:
+#    ✓  Upgrading packages ··········· 52s
 summary() {
-    local i width=0 mark
+    local i width=0 last="" mark took dots
 
     if ((${#step_labels[@]} == 0)); then
         return 0
@@ -168,12 +176,19 @@ summary() {
 
     section "Summary"
     for i in "${!step_labels[@]}"; do
-        mark="$green✓$nocolor"
-        if ((step_failed[i])); then
-            mark="$red✗$nocolor"
+        if [[ ${step_sections[i]} != "$last" ]]; then
+            last=${step_sections[i]}
+            printf '\n  %s%s%s\n' "${step_colors[i]}$bold" "$last" "$nocolor"
         fi
-        printf '  %s %-*s  %s%6s%s\n' "$mark" "$width" "${step_labels[i]}" \
-            "$dim" "$(duration "${step_seconds[i]}")" "$nocolor"
+
+        mark="$green$bold$reverse ✓ $nocolor"
+        if ((step_failed[i])); then
+            mark="$red$bold$reverse ✗ $nocolor"
+        fi
+
+        took=$(duration "${step_seconds[i]}")
+        dots=$(printf '·%.0s' $(seq $((width - ${#step_labels[i]} + 9 - ${#took}))))
+        printf '  %s %s %s%s%s %s\n' "$mark" "${step_labels[i]}" "$dim" "$dots" "$nocolor" "$took"
     done
 }
 

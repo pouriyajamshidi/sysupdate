@@ -210,15 +210,23 @@ Vacuuming done, freed 1.1G of archived journals
 ...
 
  SUMMARY  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  ✓ Refreshing package lists                  4s
-  ✓ Checking what will change                 1s
-  ✓ Upgrading packages                       52s
-  ✓ Removing unused packages                  6s
-  ✓ Cleaning the package cache                1s
-  ✓ Purging leftover config of 3 package(s)   2s
-  ✓ Removing snap core22 revision 1033        3s
-  ✓ Trimming the journal to 14d               1s
-  ✓ yourname: rustup update                  26s
+
+  System packages
+   ✓  Refreshing package lists ······················ 4s
+   ✓  Checking what will change ····················· 1s
+   ✓  Upgrading packages ··························· 52s
+   ✓  Removing unused packages ······················ 6s
+   ✓  Cleaning the package cache ···················· 1s
+   ✓  Purging leftover config of 3 package(s) ······· 2s
+
+  Snaps
+   ✓  Removing snap core22 revision 1033 ············ 3s
+
+  Journal
+   ✓  Trimming the journal to 14d ··················· 1s
+
+  Toolchains
+   ✓  yourname: rustup update ······················ 26s
 
 ! A reboot is required
 
