@@ -12,13 +12,15 @@ JOURNAL_KEEP=${SYSUPDATE_JOURNAL_KEEP:-14d}
 TARGET_USER=${SYSUPDATE_USER:-${SUDO_USER:-}}
 
 if [[ -t 1 ]]; then
+    bold=$(tput bold)
+    dim=$(tput dim)
+    red=$(tput setaf 1)
     green=$(tput setaf 2)
     yellow=$(tput setaf 3)
+    cyan=$(tput setaf 6)
     nocolor=$(tput sgr0)
 else
-    green=""
-    yellow=""
-    nocolor=""
+    bold="" dim="" red="" green="" yellow="" cyan="" nocolor=""
 fi
 
 failures=0
@@ -41,29 +43,39 @@ have() {
 }
 
 warn() {
-    printf '\n%s[!] %s%s\n' "$yellow" "$1" "$nocolor"
+    printf '\n%s! %s%s\n' "$yellow$bold" "$1" "$nocolor"
 }
 
 rule() {
-    printf '%s%s%s\n' "$green" "$(printf '=%.0s' {1..70})" "$nocolor"
+    printf '%s%s%s\n' "$dim" "$(printf '━%.0s' {1..70})" "$nocolor"
+}
+
+# Turns seconds into something like 45s or 2m 13s
+duration() {
+    if (($1 >= 60)); then
+        printf '%dm %ds' $(($1 / 60)) $(($1 % 60))
+    else
+        printf '%ds' "$1"
+    fi
 }
 
 # Asks a yes or no question. With --yes the answer is always yes. With no
 # terminal to ask, like when run from cron, the answer is no.
 ask() {
-    local answer
+    local question="$cyan$bold?$nocolor $1 [y/N]" answer
 
+    echo
     if ((assume_yes)); then
-        echo "$1 [y/N] y (--yes)"
+        echo "$question y (--yes)"
         return 0
     fi
 
     if [[ ! -t 0 ]]; then
-        echo "$1 [y/N] n (no terminal to ask, see --yes)"
+        echo "$question n (no terminal to ask, see --yes)"
         return 1
     fi
 
-    read -rp "$1 [y/N] " answer
+    read -rp "$question " answer
     [[ $answer == [yY]* ]]
 }
 
@@ -71,11 +83,11 @@ step() {
     local label=$1
     shift
 
-    printf '\n%s==> %s%s\n' "$green" "$label" "$nocolor"
+    printf '\n%s▸ %s%s\n' "$cyan$bold" "$label" "$nocolor"
 
     if ! "$@"; then
         failures=$((failures + 1))
-        warn "$label failed"
+        printf '\n%s✗ %s failed%s\n' "$red$bold" "$label" "$nocolor"
         return 1
     fi
 }
@@ -795,8 +807,10 @@ reboot_required() {
 run() {
     local started=$SECONDS
 
+    # prepare_log looks for the "sysupdate - " line to tell runs apart
     rule
-    echo "sysupdate - $(date '+%F %T')"
+    printf '%ssysupdate%s - %s on %s %s(version %s)%s\n' \
+        "$bold" "$nocolor" "$(date '+%F %T')" "$HOSTNAME" "$dim" "$VERSION" "$nocolor"
     rule
 
     if ((update_packages)); then
@@ -839,9 +853,11 @@ run() {
     fi
 
     if ((failures)); then
-        warn "Finished in $((SECONDS - started))s with $failures failed step(s)"
+        printf '\n%s✗ Finished in %s with %s failed step(s)%s\n' \
+            "$red$bold" "$(duration $((SECONDS - started)))" "$failures" "$nocolor"
     else
-        printf '\n%s==> Finished in %ss%s\n' "$green" "$((SECONDS - started))" "$nocolor"
+        printf '\n%s✓ Finished in %s%s\n' \
+            "$green$bold" "$(duration $((SECONDS - started)))" "$nocolor"
     fi
 
     rule
