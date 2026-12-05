@@ -883,17 +883,50 @@ restore_files() {
     done
 }
 
-# Upgrades the services of one compose project that use the image. Compose
-# labels each container with its project, files and folder, so we can run
-# the same compose command you would. For a new tag, the compose files are
-# changed first, and put back if the upgrade fails.
+# Asks which upgrade to make to the image, ending each question with
+# `where`. Puts the new tag in the caller's `tag`, or leaves it empty to
+# pull the newer build of the tag we have. Returns 1 if the answer is no.
 #
 # When there is both an upgrade in the same major (or a rebuild) and a new
 # major version, you pick one. A new major version can break things, so
 # --yes never says yes to it.
+choose_upgrade() {
+    local name=$1 action=$2 major=$3 where=$4 small=""
+
+    # The newer tag in the same major. A rebuild keeps the tag we have.
+    if [[ $action == "tag "* ]]; then
+        small=${action#tag }
+    fi
+
+    if [[ -n $action && -n $major ]]; then
+        pick "Upgrade $name$where to:" \
+            "${small:-the newer build of ${name##*:}}" "$major, a new major version"
+        case $? in
+        1) tag=$small ;;
+        2) tag=$major ;;
+        *) return 1 ;;
+        esac
+    elif [[ -n $small ]]; then
+        ask "Upgrade $name to $small$where?" || return 1
+        tag=$small
+    elif [[ $action == pull ]]; then
+        ask "Pull the newer $name$where?" || return 1
+    elif ((assume_yes)); then
+        echo "Not upgrading $name to $major$where: --yes never says yes to a new major version"
+        return 1
+    else
+        ask "Upgrade $name to $major, a new major version$where?" || return 1
+        tag=$major
+    fi
+}
+
+# Upgrades the services of one compose project that use the image. Compose
+# labels each container with its project, files and folder, so we can run
+# the same compose command you would. For a new tag, the compose files are
+# changed first, and put back if the upgrade fails.
 upgrade_project() {
     local name=$1 action=$2 major=$3 project=$4 services files workdir file compose
-    local where small="" tag="" backups
+    local tag="" backups
 
     mapfile -t services < <(awk -F '|' -v n="$name" -v p="$project" \
         '$1 == n && $6 == p {print $7}' <<<"$docker_containers" | sort -u)
@@ -910,33 +943,7 @@ upgrade_project() {
         compose+=(-f "$file")
     done
 
-    where="${services[*]} in $project"
-
-    # The newer tag in the same major. A rebuild keeps the tag we have.
-    if [[ $action == "tag "* ]]; then
-        small=${action#tag }
-    fi
-
-    if [[ -n $action && -n $major ]]; then
-        pick "Upgrade $name for $where to:" \
-            "${small:-the newer build of ${name##*:}}" "$major, a new major version"
-        case $? in
-        1) tag=$small ;;
-        2) tag=$major ;;
-        *) return 0 ;;
-        esac
-    elif [[ -n $small ]]; then
-        ask "Upgrade $name to $small for $where?" || return 0
-        tag=$small
-    elif [[ $action == pull ]]; then
-        ask "Pull the newer $name and recreate $where?" || return 0
-    elif ((assume_yes)); then
-        echo "Not upgrading $name to $major for $where: --yes never says yes to a new major version"
-        return 0
-    else
-        ask "Upgrade $name to $major, a new major version, for $where?" || return 0
-        tag=$major
-    fi
+    choose_upgrade "$name" "$action" "$major" " for ${services[*]} in $project" || return 0
 
     backups=$(mktemp -d)
 
