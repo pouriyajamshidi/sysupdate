@@ -42,6 +42,8 @@ You can also make a `cron` job to run it at the time of your liking:
                     networks and the build cache
       --docker-volumes
                     the above, plus unused anonymous volumes
+  -i, --images      show which Docker images have a newer version out
+                    (nothing is pulled or restarted)
   -v, --version     show the version
   -h, --help        show this help
 ```
@@ -67,6 +69,21 @@ sudo sysupdate --docker
 ```
 
 `--docker` only removes what Docker itself considers reclaimable: stopped containers, dangling images, unused networks and the build cache. Volumes are behind their own flag since that is where data lives — `--docker-volumes` prunes unused *anonymous* volumes and leaves named ones alone. Note that Docker older than 23.0 also removed named volumes with that same command, so check your version before using it on an old host.
+
+To see which of your Docker images have a newer version out:
+
+```bash
+sudo sysupdate --images
+```
+
+```text
+curlimages/curl:8.22.0    8.22.0 -> 8.23.0
+grafana/grafana:12.1.0    12.1.0 -> 12.3.2 (13.0.1 also out)
+golang:1.27.4             up to date
+debian:bookworm-slim      not a version tag, skipped
+```
+
+The registry comes from the image name, so Docker Hub, `ghcr.io`, `quay.io`, `lscr.io`, `gcr.io`, `registry.k8s.io` and any other registry that lets anyone read public images all work. A tag is only compared with tags of the same shape, so `1.27.4-alpine3.24` is never told to move to a Debian based tag. When a new major version is out, you see both the newest in your current major and the newest overall. Nothing is pulled or restarted, since your containers may be run from compose files anywhere on the disk.
 
 ## What it does
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Some functions are only called through step(), which shellcheck can't see
+# shellcheck disable=SC2329
 
 set -uo pipefail
 
@@ -23,6 +25,7 @@ failures=0
 user_bin=""
 clean_docker=0
 clean_docker_volumes=0
+check_docker_images=0
 
 have() {
     command -v "$1" >/dev/null 2>&1
@@ -62,6 +65,8 @@ Options:
                     networks and the build cache
       --docker-volumes
                     the above, plus unused anonymous volumes
+  -i, --images      show which Docker images have a newer version out
+                    (nothing is pulled or restarted)
   -v, --version     show the version
   -h, --help        show this help
 
@@ -186,19 +191,20 @@ update_user_tools() {
     update_user_tool v "v up"
 }
 
-prune_docker() {
+docker_ready() {
     if ! have docker; then
         warn "docker is not installed"
-        failures=$((failures + 1))
-        return 0
-    fi
-
-    if ! docker info >/dev/null 2>&1; then
+    elif ! docker info >/dev/null 2>&1; then
         warn "docker is not running"
-        failures=$((failures + 1))
+    else
         return 0
     fi
 
+    failures=$((failures + 1))
+    return 1
+}
+
+prune_docker() {
     step "Removing stopped containers" docker container prune -f
     step "Removing dangling images" docker image prune -f
     step "Removing unused networks" docker network prune -f
@@ -282,10 +288,80 @@ registry_tags() {
     done
 }
 
+# Turns a version tag into a pattern that matches tags of the same shape,
+# so 1.27.4-alpine3.24 is only compared with other X.Y.Z-alpineN.N tags.
+# Fails for tags that are not versions, like latest or bookworm. Tags with
+# one number, like 3 or 3-slim, also fail: they move to each new 3.x
+# release on their own, so there is no newer tag to find.
+tag_shape() {
+    [[ $1 =~ ^v?[0-9]+\.[0-9] ]] || return 1
+
+    printf '^%s$\n' "$(sed -E 's/\./\\./g; s/[0-9]+/[0-9]+/g' <<<"$1")"
+}
+
+# Picks the newest of the given tags, both in the same major version as
+# the tag we have and overall. Fails if we already have the newest.
+newer_tags() {
+    local tag=$1 tags major same newest
+
+    tags=$(printf '%s\n' "$tag" "$2" | sort -uV)
+    major=$(grep -oE '[0-9]+' <<<"$tag" | head -n 1)
+    same=$(grep -E "^v?$major\." <<<"$tags" | tail -n 1)
+    newest=$(tail -n 1 <<<"$tags")
+
+    if [[ $same != "$tag" && $newest != "$same" ]]; then
+        echo "$tag -> $same ($newest also out)"
+    elif [[ $same != "$tag" ]]; then
+        echo "$tag -> $same"
+    elif [[ $newest != "$tag" ]]; then
+        echo "up to date ($newest also out)"
+    else
+        return 1
+    fi
+}
+
+check_image() {
+    local token tags shape
+
+    parse_image "$1"
+
+    if ! shape=$(tag_shape "$image_tag"); then
+        echo "not a version tag, skipped"
+        return 0
+    fi
+
+    token=$(registry_token)
+    if ! tags=$(registry_tags "$token") || [[ -z $tags ]]; then
+        echo "could not check"
+        return 0
+    fi
+
+    newer_tags "$image_tag" "$(grep -E "$shape" <<<"$tags")" || echo "up to date"
+}
+
+# Shows which images on this machine have a newer version out. Nothing is
+# pulled: the containers using them may come from compose files anywhere
+# on the disk, so updating them is left to you.
+check_images() {
+    local images name width=0
+
+    mapfile -t images < <(docker images --format '{{.Repository}}:{{.Tag}}' |
+        grep -v '<none>' | sort -u)
+
+    for name in "${images[@]}"; do
+        if ((${#name} > width)); then
+            width=${#name}
+        fi
+    done
+
+    for name in "${images[@]}"; do
+        printf '%-*s  %s\n' "$width" "$name" "$(check_image "$name")"
+    done
+}
+
 # Kernel modules like the NVIDIA driver are built by DKMS for each kernel.
 # If one did not build for the newest kernel, booting it can leave you
 # without that driver, so say so before the reboot rather than after.
-# shellcheck disable=SC2329 # called through step
 check_dkms() {
     local kernels=(/lib/modules/*) kernel status module missing=()
 
@@ -344,8 +420,12 @@ run() {
     update_extras
     update_user_tools
 
-    if ((clean_docker)); then
+    if ((clean_docker)) && docker_ready; then
         prune_docker
+    fi
+
+    if ((check_docker_images)) && docker_ready; then
+        step "Looking for newer Docker images" check_images
     fi
 
     if have dkms; then
@@ -388,6 +468,10 @@ main() {
         --docker-volumes)
             clean_docker=1
             clean_docker_volumes=1
+            shift
+            ;;
+        -i | --images)
+            check_docker_images=1
             shift
             ;;
         -v | --version)
