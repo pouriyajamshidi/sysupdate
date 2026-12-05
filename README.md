@@ -127,14 +127,14 @@ sudo sysupdate --upgrade-images
 ```
 
 ```text
-? Upgrade grafana/grafana:12.1.0 for grafana in monitoring to:
-  1) 12.3.2
-  2) 13.0.1, a new major version
-  [1/2/N] 2
+ ?  Upgrade grafana/grafana:12.1.0 for grafana in monitoring to:
+    1) 12.3.2
+    2) 13.0.1, a new major version
+    [1/2/N] 2
 
-? Pull the newer debian:bookworm-slim for builder in tools? [y/N] y
+ ?  Pull the newer debian:bookworm-slim for builder in tools? [y/N] y
 
-? Upgrade grafana/loki:3.7.8 to 3.7.11 (no container uses it, the old one is removed)? [y/N] y
+ ?  Upgrade grafana/loki:3.7.8 to 3.7.11 (no container uses it, the old one is removed)? [y/N] y
 ```
 
 Docker Compose services are upgraded with the same `docker compose` command you would run in that project:
@@ -228,7 +228,7 @@ Vacuuming done, freed 1.1G of archived journals
   Toolchains
    ✓  yourname: rustup update ······················ 26s
 
-! A reboot is required
+ !  A reboot is required
 
  ✓ FINISHED  in 1m 36s ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ```

@@ -56,7 +56,7 @@ have() {
 }
 
 warn() {
-    printf '\n%s! %s%s\n' "$yellow$bold" "$1" "$nocolor"
+    printf '\n%s ! %s %s%s%s\n' "$yellow$bold$reverse" "$nocolor" "$yellow$bold" "$1" "$nocolor"
 }
 
 rule() {
@@ -98,7 +98,7 @@ duration() {
 # Asks a yes or no question. With --yes the answer is always yes. With no
 # terminal to ask, like when run from cron, the answer is no.
 ask() {
-    local question="$cyan$bold?$nocolor $1 [y/N]" answer
+    local question="$cyan$bold$reverse ? $nocolor $1 [y/N]" answer
 
     echo
     if ((assume_yes)); then
@@ -121,18 +121,18 @@ ask() {
 pick() {
     local answer
 
-    printf '\n%s?%s %s\n  1) %s\n  2) %s\n' "$cyan$bold" "$nocolor" "$1" "$2" "$3"
+    printf '\n%s ? %s %s\n    1) %s\n    2) %s\n' "$cyan$bold$reverse" "$nocolor" "$1" "$2" "$3"
     if ((assume_yes)); then
-        echo "  [1/2/N] 1 (--yes)"
+        echo "    [1/2/N] 1 (--yes)"
         return 1
     fi
 
     if [[ ! -t 0 ]]; then
-        echo "  [1/2/N] n (no terminal to ask, see --yes)"
+        echo "    [1/2/N] n (no terminal to ask, see --yes)"
         return 0
     fi
 
-    read -rp "  [1/2/N] " answer
+    read -rp "    [1/2/N] " answer
     case $answer in
     1) return 1 ;;
     2) return 2 ;;
