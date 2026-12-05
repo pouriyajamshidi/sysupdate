@@ -369,21 +369,34 @@ check_image() {
 # Shows which images on this machine have a newer version out. Nothing is
 # pulled: the containers using them may come from compose files anywhere
 # on the disk, so updating them is left to you.
+#
+# Up to 8 images are checked at the same time, each writing its answer to
+# its own file, so the list still comes out in order.
 check_images() {
-    local images name width=0
+    local images i width=0 results
 
     mapfile -t images < <(docker images --format '{{.Repository}}:{{.Tag}}' |
         grep -v '<none>' | sort -u)
+    results=$(mktemp -d)
 
-    for name in "${images[@]}"; do
-        if ((${#name} > width)); then
-            width=${#name}
+    for i in "${!images[@]}"; do
+        check_image "${images[i]}" >"$results/$i" &
+
+        while (($(jobs -rp | wc -l) >= 8)); do
+            wait -n
+        done
+
+        if ((${#images[i]} > width)); then
+            width=${#images[i]}
         fi
     done
+    wait
 
-    for name in "${images[@]}"; do
-        printf '%-*s  %s\n' "$width" "$name" "$(check_image "$name")"
+    for i in "${!images[@]}"; do
+        printf '%-*s  %s\n' "$width" "${images[i]}" "$(<"$results/$i")"
     done
+
+    rm -rf "$results"
 }
 
 # Kernel modules like the NVIDIA driver are built by DKMS for each kernel.
