@@ -43,11 +43,14 @@ You can also make a `cron` job to run it at the time of your liking:
 
 `cron` runs as root with no `$SUDO_USER`, so name the user explicitly there if you want your toolchains and caches looked after too. There is also no one there to answer questions, so `--yes` answers yes to all of them. Without it, the steps that ask first are skipped.
 
+To keep sysupdate itself up to date, use `--self`, which `--all` also does. It downloads sysupdate from the same address as the quick install above and, if it is not the same as yours, asks before putting it in place. It never replaces your copy with an older one, or with one that has mistakes in it. A copy in a git checkout is left alone, so use `git pull` there. The new copy is used from the next run.
+
 ## Configuration
 
 ```text
 What to run:
   -a, --all         all of the below
+      --self        update sysupdate itself from GitHub, asking first
   -s, --system      update the system packages, remove the ones no longer
                     needed and check that DKMS modules are built
       --snaps       refresh snaps and remove their old revisions

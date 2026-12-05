@@ -7,6 +7,9 @@ set -uo pipefail
 # The date of the last change, bump it with every change
 VERSION=2026.12.05
 
+# Where sysupdate is installed from, see the README
+SELF_URL=https://raw.githubusercontent.com/pouriyajamshidi/sysupdate/master/sysupdate.sh
+
 LOG_FILE=${SYSUPDATE_LOG:-/var/log/sysupdate.txt}
 JOURNAL_KEEP=${SYSUPDATE_JOURNAL_KEEP:-14d}
 TARGET_USER=${SYSUPDATE_USER:-${SUDO_USER:-}}
@@ -28,6 +31,7 @@ else
 fi
 
 failures=0
+update_sysupdate=0
 sections=0
 section_color=$cyan
 section_title=""
@@ -270,6 +274,7 @@ Pick what to run, or use --all to run everything.
 
 What to run:
   -a, --all         all of the below
+      --self        update sysupdate itself from GitHub, asking first
   -s, --system      update the system packages, remove the ones no longer
                     needed and check that DKMS modules are built
       --snaps       refresh snaps and remove their old revisions
@@ -1585,6 +1590,62 @@ shutdown_time() {
     echo "+$(((at - now + 59) / 60))"
 }
 
+# Updates sysupdate itself from GitHub, where it is installed from. Many
+# changes can share the date in VERSION, so the files are compared, and
+# VERSION only keeps an older copy from replacing a newer one. A copy in a
+# git checkout is left to git, so a working copy is never overwritten.
+update_self() {
+    local path new remote
+
+    path=$(readlink -f "$0")
+    if [[ -e ${path%/*}/.git ]]; then
+        echo "Not updating $path: it is in a git checkout, use git pull"
+        return 0
+    fi
+
+    new=$(mktemp)
+    if ! curl -fsSL --max-time 30 -o "$new" "$SELF_URL"; then
+        warn "Could not download sysupdate from $SELF_URL"
+        failures=$((failures + 1))
+        rm -f "$new"
+        return 1
+    fi
+    remote=$(sed -n 's/^VERSION=//p' "$new")
+
+    if cmp -s "$new" "$path"; then
+        echo "sysupdate is up to date ($VERSION)"
+    elif [[ -z $remote ]]; then
+        warn "What $SELF_URL sent is not sysupdate"
+        failures=$((failures + 1))
+    elif [[ $(printf '%s\n' "$remote" "$VERSION" | sort -V | tail -n 1) != "$remote" ]]; then
+        echo "This copy ($VERSION) is newer than the one on GitHub ($remote), so it is kept"
+    elif ask "Replace sysupdate $VERSION with the newer one on GitHub ($remote)?"; then
+        step "Upgrading sysupdate to $remote" replace_self "$new" "$path"
+    fi
+
+    rm -f "$new"
+}
+
+# Puts the new copy in place of the old one, with the same owner and
+# permissions, if bash finds no mistakes in it. Bash reads a script as it
+# runs it, so the new copy is moved over the old file rather than written
+# into it, and this run goes on with the old one.
+replace_self() {
+    local new=$1 path=$2
+
+    if ! bash -n "$new"; then
+        echo "The new copy has mistakes in it, so it is not put in place"
+        return 1
+    fi
+
+    cp "$new" "$path.new" &&
+        chown --reference="$path" "$path.new" &&
+        chmod --reference="$path" "$path.new" &&
+        mv -f "$path.new" "$path" || return 1
+
+    echo "Put the new sysupdate in $path, it is used from the next run"
+}
+
 run() {
     local started=$SECONDS rest
 
@@ -1594,6 +1655,11 @@ run() {
         "$magenta$bold" "$nocolor" "$(date '+%F %T')" "$bold" "$HOSTNAME" "$nocolor" \
         "$dim" "$VERSION" "$nocolor"
     rule
+
+    if ((update_sysupdate)); then
+        section "sysupdate"
+        update_self
+    fi
 
     if ((update_packages)); then
         section "System packages"
@@ -1723,6 +1789,7 @@ main() {
     while (($#)); do
         case $1 in
         -a | --all)
+            update_sysupdate=1
             update_packages=1
             update_snaps=1
             update_flatpaks=1
@@ -1738,6 +1805,10 @@ main() {
             ;;
         -s | --system)
             update_packages=1
+            shift
+            ;;
+        --self)
+            update_sysupdate=1
             shift
             ;;
         --snaps)
@@ -1818,7 +1889,7 @@ main() {
         esac
     done
 
-    if ((update_packages + update_snaps + update_flatpaks + trim_journal + update_toolchains + clean_caches + update_github + clean_docker + check_docker_images == 0)); then
+    if ((update_sysupdate + update_packages + update_snaps + update_flatpaks + trim_journal + update_toolchains + clean_caches + update_github + clean_docker + check_docker_images == 0)); then
         echo "Nothing to do, pick what to run" >&2
         usage >&2
         exit 1
