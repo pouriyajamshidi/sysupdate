@@ -606,8 +606,10 @@ registry_digest() {
 # newer tags. If there are none, or the tag is not a version (latest,
 # bookworm-slim, 3-slim), the image is compared with the one the registry
 # has under the same tag. That also catches rebuilds of the same version.
+# A new major version being out is noted, but the rebuild is still checked,
+# since images like ubuntu:24.04 are rebuilt often with security fixes.
 check_image() {
-    local token tags shape remote
+    local token tags shape remote message="" note=""
 
     parse_image "$1"
     token=$(registry_token)
@@ -618,17 +620,26 @@ check_image() {
             return 0
         fi
 
-        newer_tags "$image_tag" "$(grep -E "$shape" <<<"$tags" | ubuntu_lts_tags)" && return 0
+        message=$(newer_tags "$image_tag" "$(grep -E "$shape" <<<"$tags" | ubuntu_lts_tags)")
+
+        # A newer tag in our major, shown as "1.2 → 1.3"
+        if [[ -n $message && $message != "up to date"* ]]; then
+            echo "$message"
+            return 0
+        fi
+
+        # Or only a new major, shown as "up to date (2.0 also out)"
+        note=${message#up to date}
     fi
 
     remote=$(registry_digest "$token")
 
     if [[ -z $remote ]]; then
-        echo "could not check"
+        echo "could not check$note"
     elif grep -qF "$remote" < <(docker image inspect --format '{{join .RepoDigests " "}}' "$1"); then
-        echo "up to date"
+        echo "up to date$note"
     else
-        echo "newer image out under the same tag"
+        echo "newer image out under the same tag$note"
         echo "pull"
     fi
 }
@@ -716,7 +727,7 @@ check_images() {
 
         case $message in
         "up to date"*) color=$green ;;
-        "could not check") color=$dim ;;
+        "could not check"*) color=$dim ;;
         *) color=$yellow ;;
         esac
 
