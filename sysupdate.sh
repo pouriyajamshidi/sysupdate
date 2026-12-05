@@ -1174,7 +1174,7 @@ prepare_log() {
     mkdir -p "$(dirname "$LOG_FILE")"
     touch "$LOG_FILE"
 
-    # Each run starts with a line of = signs, then "sysupdate - <date>"
+    # Each run starts with a line of ━, then "sysupdate - <date>"
     start=$(grep -n '^sysupdate - ' "$LOG_FILE" | tail -n "$keep" | head -n 1 | cut -d: -f1)
 
     if ((${start:-0} > 2)); then
