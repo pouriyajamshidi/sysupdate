@@ -15,29 +15,46 @@ sudo chmod +x /usr/local/bin/sysupdate
 
 ## Usage
 
+Pick what to run, or use `--all` to run everything:
+
 ```bash
-sudo sysupdate
+sudo sysupdate --all
+```
+
+Or only some parts, like the system packages and snaps:
+
+```bash
+sudo sysupdate --system --snaps
 ```
 
 Or without installing it:
 
 ```bash
-sudo ./sysupdate.sh
+sudo ./sysupdate.sh --all
 ```
+
+With no options it only shows the help.
 
 You can also make a `cron` job to run it at the time of your liking:
 
 ```cron
-0 4 * * 6 /usr/local/bin/sysupdate --user yourname
+0 4 * * 6 /usr/local/bin/sysupdate --all --yes --user yourname
 ```
 
-`cron` runs as root with no `$SUDO_USER`, so name the user explicitly there if you want your toolchains updated too.
+`cron` runs as root with no `$SUDO_USER`, so name the user explicitly there if you want your toolchains updated too. There is also no one there to answer questions, so `--yes` answers yes to all of them. Without it, the steps that ask first are skipped.
 
 ## Configuration
 
 ```text
-  -u, --user USER   also update USER's own toolchains (default: $SUDO_USER)
-  -n, --no-user     system packages only
+What to run:
+  -a, --all         all of the below
+  -s, --system      update the system packages, remove the ones no longer
+                    needed and check that DKMS modules are built
+      --snaps       refresh snaps and remove their old revisions
+      --flatpaks    update flatpaks and remove unused runtimes
+      --journal     trim the systemd journal
+  -t, --toolchains  update the user's own toolchains: rustup, choosenim,
+                    nimble and v
   -d, --docker      prune stopped containers, dangling images, unused
                     networks and the build cache, asking first
       --docker-volumes
@@ -48,6 +65,9 @@ You can also make a `cron` job to run it at the time of your liking:
       --upgrade-images
                     the above, then offer to upgrade the Docker Compose
                     services that use them, asking before each one
+
+Settings:
+  -u, --user USER   whose toolchains to update (default: $SUDO_USER)
   -y, --yes         answer yes to every question, like when run from cron
   -v, --version     show the version
   -h, --help        show this help
@@ -61,19 +81,15 @@ The rest is controlled through environment variables:
 | `SYSUPDATE_USER` | `$SUDO_USER` | Same as `--user` |
 | `SYSUPDATE_JOURNAL_KEEP` | `14d` | How much systemd journal to keep |
 
-`--user` covers the toolchains that live in a home directory rather than in the system package manager. Each one is only touched if that user actually has it: `rustup`, `choosenim` (stable, devel and itself), `nimble` and `v`. Running `sudo sysupdate` already picks up `$SUDO_USER`, so the flag is mostly for `cron`. Use `--no-user` to stay out of home directories entirely:
+`--toolchains` covers the toolchains that live in a home directory rather than in the system package manager. Each one is only touched if that user actually has it: `rustup`, `choosenim` (stable, devel and itself), `nimble` and `v`. Running with `sudo` already picks up `$SUDO_USER`, so `--user` is mostly for `cron`.
 
-```bash
-sudo sysupdate --no-user
-```
-
-Docker cleanup is opt-in, because unlike the rest of the script it can throw away something you still want:
+Docker cleanup can throw away something you still want, so it asks before pruning:
 
 ```bash
 sudo sysupdate --docker
 ```
 
-It asks before pruning. With `--yes` it does not ask, which is what you want from `cron`, where there is no one to answer and the answer is taken as no.
+With `--yes` it does not ask, which is what you want from `cron`, where there is no one to answer and the answer is taken as no.
 
 `--docker` only removes what Docker itself considers reclaimable: stopped containers, dangling images, unused networks and the build cache. Volumes are behind their own flag since that is where data lives — `--docker-volumes` prunes unused *anonymous* volumes and leaves named ones alone. Note that Docker older than 23.0 also removed named volumes with that same command, so check your version before using it on an old host.
 
@@ -124,7 +140,7 @@ Containers not started by Docker Compose are skipped, since Docker can't make th
 | Fedora, RHEL, CentOS, Oracle | `dnf`/`yum upgrade --refresh` | `autoremove`, `clean all` |
 | Arch | `pacman -Syu` | orphan removal, `paccache -rk1` |
 | Any | `snap refresh`, `flatpak update` | disabled snap revisions, unused Flatpak runtimes, journal trim |
-| Docker (opt-in) | - | stopped containers, dangling images, unused networks, build cache, anonymous volumes |
+| Docker | - | stopped containers, dangling images, unused networks, build cache, anonymous volumes |
 
 On Debian, before upgrading, it shows a table of the packages that will change, with their old and new versions and download size, much like `nala` does.
 

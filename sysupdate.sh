@@ -23,6 +23,11 @@ fi
 
 failures=0
 user_bin=""
+update_packages=0
+update_snaps=0
+update_flatpaks=0
+trim_journal=0
+update_toolchains=0
 clean_docker=0
 clean_docker_volumes=0
 check_docker_images=0
@@ -79,12 +84,18 @@ usage() {
     cat <<'EOF'
 Usage: sudo sysupdate [options]
 
-Updates the system packages, then removes the leftovers they keep behind.
+Updates the system, then removes the leftovers the updates keep behind.
+Pick what to run, or use --all to run everything.
 
-Options:
-  -u, --user USER   also update USER's own toolchains: rustup, choosenim,
-                    nimble and v (default: $SUDO_USER)
-  -n, --no-user     system packages only
+What to run:
+  -a, --all         all of the below
+  -s, --system      update the system packages, remove the ones no longer
+                    needed and check that DKMS modules are built
+      --snaps       refresh snaps and remove their old revisions
+      --flatpaks    update flatpaks and remove unused runtimes
+      --journal     trim the systemd journal
+  -t, --toolchains  update the user's own toolchains: rustup, choosenim,
+                    nimble and v
   -d, --docker      prune stopped containers, dangling images, unused
                     networks and the build cache, asking first
       --docker-volumes
@@ -95,6 +106,9 @@ Options:
       --upgrade-images
                     the above, then offer to upgrade the Docker Compose
                     services that use them, asking before each one
+
+Settings:
+  -u, --user USER   whose toolchains to update (default: $SUDO_USER)
   -y, --yes         answer yes to every question, like when run from cron
   -v, --version     show the version
   -h, --help        show this help
@@ -266,6 +280,24 @@ update_arch() {
     fi
 }
 
+update_system() {
+    if have apt-get; then
+        update_debian
+    elif have dnf || have yum; then
+        update_rpm
+    elif have pacman; then
+        update_arch
+    else
+        warn "No supported package manager found"
+        failures=$((failures + 1))
+        return 0
+    fi
+
+    if have dkms; then
+        step "Checking DKMS modules" check_dkms
+    fi
+}
+
 remove_disabled_snaps() {
     local name revision
 
@@ -275,21 +307,14 @@ remove_disabled_snaps() {
     done < <(snap list --all | awk '/disabled/ {print $1, $3}')
 }
 
-update_extras() {
-    if have snap; then
-        step "Refreshing snaps" snap refresh
-        remove_disabled_snaps
-    fi
+update_snaps() {
+    step "Refreshing snaps" snap refresh
+    remove_disabled_snaps
+}
 
-    if have flatpak; then
-        step "Updating flatpaks" flatpak update -y
-        step "Removing unused flatpak runtimes" flatpak uninstall --unused -y
-    fi
-
-    if have journalctl; then
-        step "Trimming the journal to $JOURNAL_KEEP" \
-            journalctl --vacuum-time="$JOURNAL_KEEP"
-    fi
+update_flatpaks() {
+    step "Updating flatpaks" flatpak update -y
+    step "Removing unused flatpak runtimes" flatpak uninstall --unused -y
 }
 
 user_run() {
@@ -306,6 +331,7 @@ update_user_tool() {
 
 update_user_tools() {
     if [[ -z $TARGET_USER ]]; then
+        warn "Not updating toolchains: no user to update them for, see --user"
         return 0
     fi
 
@@ -328,15 +354,12 @@ update_user_tools() {
     update_user_tool v "v up"
 }
 
-docker_ready() {
-    if ! have docker; then
-        warn "docker is not installed"
-    elif ! docker info >/dev/null 2>&1; then
-        warn "docker is not running"
-    else
+docker_running() {
+    if docker info >/dev/null 2>&1; then
         return 0
     fi
 
+    warn "docker is not running"
     failures=$((failures + 1))
     return 1
 }
@@ -776,34 +799,39 @@ run() {
     echo "sysupdate - $(date '+%F %T')"
     rule
 
-    if have apt-get; then
-        update_debian
-    elif have dnf || have yum; then
-        update_rpm
-    elif have pacman; then
-        update_arch
-    else
-        warn "No supported package manager found"
-        return 1
+    if ((update_packages)); then
+        update_system
     fi
 
-    update_extras
-    update_user_tools
-
-    if ((clean_docker)) && docker_ready; then
-        prune_docker
+    if ((update_snaps)) && have snap; then
+        update_snaps
     fi
 
-    if ((check_docker_images)) && docker_ready; then
-        step "Looking for newer Docker images" check_images
+    if ((update_flatpaks)) && have flatpak; then
+        update_flatpaks
+    fi
+
+    if ((trim_journal)) && have journalctl; then
+        step "Trimming the journal to $JOURNAL_KEEP" \
+            journalctl --vacuum-time="$JOURNAL_KEEP"
+    fi
+
+    if ((update_toolchains)); then
+        update_user_tools
+    fi
+
+    if ((clean_docker || check_docker_images)) && have docker && docker_running; then
+        if ((clean_docker)); then
+            prune_docker
+        fi
+
+        if ((check_docker_images)); then
+            step "Looking for newer Docker images" check_images
+        fi
 
         if ((upgrade_docker_images)); then
             upgrade_images
         fi
-    fi
-
-    if have dkms; then
-        step "Checking DKMS modules" check_dkms
     fi
 
     if reboot_required; then
@@ -842,6 +870,38 @@ prepare_log() {
 main() {
     while (($#)); do
         case $1 in
+        -a | --all)
+            update_packages=1
+            update_snaps=1
+            update_flatpaks=1
+            trim_journal=1
+            update_toolchains=1
+            clean_docker=1
+            clean_docker_volumes=1
+            check_docker_images=1
+            upgrade_docker_images=1
+            shift
+            ;;
+        -s | --system)
+            update_packages=1
+            shift
+            ;;
+        --snaps)
+            update_snaps=1
+            shift
+            ;;
+        --flatpaks)
+            update_flatpaks=1
+            shift
+            ;;
+        --journal)
+            trim_journal=1
+            shift
+            ;;
+        -t | --toolchains)
+            update_toolchains=1
+            shift
+            ;;
         -u | --user)
             if [[ -z ${2:-} ]]; then
                 echo "$1 needs a user name" >&2
@@ -849,10 +909,6 @@ main() {
             fi
             TARGET_USER=$2
             shift 2
-            ;;
-        -n | --no-user)
-            TARGET_USER=""
-            shift
             ;;
         -d | --docker)
             clean_docker=1
@@ -891,6 +947,12 @@ main() {
             ;;
         esac
     done
+
+    if ((update_packages + update_snaps + update_flatpaks + trim_journal + update_toolchains + clean_docker + check_docker_images == 0)); then
+        echo "Nothing to do, pick what to run" >&2
+        usage >&2
+        exit 1
+    fi
 
     if ((EUID != 0)); then
         echo "sysupdate must be run as root" >&2
