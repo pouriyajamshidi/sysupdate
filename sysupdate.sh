@@ -50,6 +50,8 @@ step_seconds=()
 step_failed=()
 step_sections=()
 step_colors=()
+step_freed=()
+freed_total=0
 
 have() {
     command -v "$1" >/dev/null 2>&1
@@ -85,6 +87,11 @@ band() {
     printf '%s%s%s%s%s%s %s%s\n' "$color$bold$reverse" "$text" "$nocolor" \
         "$color$bold" "$rest" "$nocolor$color" \
         "$(printf '━%.0s' $(seq $((69 - ${#text} - ${#rest}))))" "$nocolor"
+}
+
+# Turns bytes into something like 512B, 4.0KB or 1.2GB
+size() {
+    numfmt --to=iec --round=nearest --suffix=B "$1"
 }
 
 # Turns seconds into something like 45s or 2m 13s
@@ -157,6 +164,7 @@ step() {
     step_failed+=("$failed")
     step_sections+=("$section_title")
     step_colors+=("$section_color")
+    step_freed+=(0)
 
     # Each step ends with a colored band, like the section titles, so it
     # is easy to spot where the step's output stops
@@ -170,9 +178,45 @@ step() {
     band "$green" " ✓ DONE " " in $(duration "$took")"
 }
 
+# Runs a step that cleans something, like step does, and notes how much
+# disk space it freed. Less than 1MB is left out, since other programs
+# writing to the disk at the same time can make up that much.
+clean() {
+    local before status freed
+
+    before=$(free_space)
+    step "$@"
+    status=$?
+    freed=$(($(free_space) - before))
+
+    if ((freed >= 1024 * 1024)); then
+        step_freed[-1]=$freed
+        freed_total=$((freed_total + freed))
+    fi
+
+    return $status
+}
+
+# Adds up the free space, in bytes, of the disks that get cleaned. A disk
+# that holds more than one of these folders is only counted once.
+free_space() {
+    local path paths=()
+
+    for path in / /var /var/lib/docker "$user_home"; do
+        if [[ -n $path && -e $path ]]; then
+            paths+=("$path")
+        fi
+    done
+
+    df --output=source,avail -B1 "${paths[@]}" 2>/dev/null |
+        awk 'NR > 1 && !seen[$1]++ {sum += $2} END {printf "%.0f\n", sum}'
+}
+
 # Lists every step that ran, under the section it was in, with a badge
-# for how it went and a dotted line to how long it took, like:
+# for how it went, a dotted line to how long it took, and how much disk
+# space it freed if it cleaned something, like:
 #    ✓  Upgrading packages ··········· 52s
+#    ✓  Removing unused packages ······ 6s  freed 1.2GB
 summary() {
     local i width=0 last="" mark took dots
 
@@ -200,7 +244,12 @@ summary() {
 
         took=$(duration "${step_seconds[i]}")
         dots=$(printf '·%.0s' $(seq $((width - ${#step_labels[i]} + 9 - ${#took}))))
-        printf '  %s %s %s%s%s %s\n' "$mark" "${step_labels[i]}" "$dim" "$dots" "$nocolor" "$took"
+        printf '  %s %s %s%s%s %s' "$mark" "${step_labels[i]}" "$dim" "$dots" "$nocolor" "$took"
+
+        if ((step_freed[i])); then
+            printf '  %sfreed %s%s' "$green" "$(size "${step_freed[i]}")" "$nocolor"
+        fi
+        echo
     done
 }
 
@@ -383,15 +432,15 @@ update_debian() {
     step "Upgrading packages" "${apt[@]}" full-upgrade -y \
         -o Dpkg::Options::=--force-confdef \
         -o Dpkg::Options::=--force-confold
-    step "Removing unused packages" "${apt[@]}" autoremove --purge -y
-    step "Cleaning the package cache" "${apt[@]}" autoclean -y
+    clean "Removing unused packages" "${apt[@]}" autoremove --purge -y
+    clean "Cleaning the package cache" "${apt[@]}" autoclean -y
 
     local residual
     mapfile -t residual < <(dpkg-query -f '${Package}\t${db:Status-Abbrev}\n' -W |
         awk '$2 ~ /^rc/ {print $1}')
 
     if ((${#residual[@]})); then
-        step "Purging leftover config of ${#residual[@]} package(s)" \
+        clean "Purging leftover config of ${#residual[@]} package(s)" \
             "${apt[@]}" purge -y "${residual[@]}"
     fi
 }
@@ -404,8 +453,8 @@ update_rpm() {
     fi
 
     step "Upgrading packages" "$manager" upgrade -y --refresh
-    step "Removing unused packages" "$manager" autoremove -y
-    step "Cleaning the package cache" "$manager" clean all
+    clean "Removing unused packages" "$manager" autoremove -y
+    clean "Cleaning the package cache" "$manager" clean all
 }
 
 update_arch() {
@@ -415,14 +464,14 @@ update_arch() {
     mapfile -t orphans < <(pacman -Qtdq || true)
 
     if ((${#orphans[@]})); then
-        step "Removing ${#orphans[@]} orphaned package(s)" \
+        clean "Removing ${#orphans[@]} orphaned package(s)" \
             pacman -Rns --noconfirm "${orphans[@]}"
     fi
 
     if have paccache; then
-        step "Cleaning the package cache" paccache -rk1
+        clean "Cleaning the package cache" paccache -rk1
     else
-        step "Cleaning the package cache" pacman -Sc --noconfirm
+        clean "Cleaning the package cache" pacman -Sc --noconfirm
     fi
 }
 
@@ -448,7 +497,7 @@ remove_disabled_snaps() {
     local name revision
 
     while read -r name revision; do
-        step "Removing snap $name revision $revision" \
+        clean "Removing snap $name revision $revision" \
             snap remove "$name" --revision="$revision"
     done < <(snap list --all | awk '/disabled/ {print $1, $3}')
 }
@@ -460,19 +509,21 @@ update_snaps() {
 
 update_flatpaks() {
     step "Updating flatpaks" flatpak update -y
-    step "Removing unused flatpak runtimes" flatpak uninstall --unused -y
+    clean "Removing unused flatpak runtimes" flatpak uninstall --unused -y
 }
 
 user_run() {
     su - "$TARGET_USER" -c "export PATH=\"$user_bin:\$PATH\"; $1"
 }
 
+# Runs a command as the user if they have the tool. Pass clean as the
+# third argument for a command that frees disk space.
 user_tool() {
-    local tool=$1 command=$2
+    local tool=$1 command=$2 runner=${3:-step}
 
     user_run "command -v $tool" >/dev/null 2>&1 || return 0
 
-    step "$TARGET_USER: $command" user_run "$command"
+    "$runner" "$TARGET_USER: $command" user_run "$command"
 }
 
 # Finds the home of the user whose toolchains and caches to look after, and
@@ -529,9 +580,9 @@ update_user_tools() {
 clean_user_caches() {
     local before=${#step_labels[@]}
 
-    user_tool go "go clean -cache"
-    user_tool uv "uv cache prune"
-    user_tool pip "pip cache purge"
+    user_tool go "go clean -cache" clean
+    user_tool uv "uv cache prune" clean
+    user_tool pip "pip cache purge" clean
 
     if ((${#step_labels[@]} == before)); then
         echo "No go, uv or pip found for $TARGET_USER"
@@ -550,14 +601,14 @@ docker_running() {
 
 prune_docker() {
     if ask "Remove stopped containers, dangling images, unused networks and the build cache?"; then
-        step "Removing stopped containers" docker container prune -f
-        step "Removing dangling images" docker image prune -f
-        step "Removing unused networks" docker network prune -f
-        step "Trimming the build cache" docker builder prune -f
+        clean "Removing stopped containers" docker container prune -f
+        clean "Removing dangling images" docker image prune -f
+        clean "Removing unused networks" docker network prune -f
+        clean "Trimming the build cache" docker builder prune -f
     fi
 
     if ((clean_docker_volumes)) && ask "Remove unused anonymous volumes?"; then
-        step "Removing unused anonymous volumes" docker volume prune -f
+        clean "Removing unused anonymous volumes" docker volume prune -f
     fi
 }
 
@@ -1127,7 +1178,7 @@ reboot_required() {
 }
 
 run() {
-    local started=$SECONDS took
+    local started=$SECONDS rest
 
     # prepare_log looks for the "sysupdate - " line to tell runs apart
     rule
@@ -1153,7 +1204,7 @@ run() {
 
     if ((trim_journal)) && have journalctl; then
         section "Journal"
-        step "Trimming the journal to $JOURNAL_KEEP" \
+        clean "Trimming the journal to $JOURNAL_KEEP" \
             journalctl --vacuum-time="$JOURNAL_KEEP"
     fi
 
@@ -1193,12 +1244,19 @@ run() {
         warn "A reboot is required"
     fi
 
-    took=$(duration $((SECONDS - started)))
+    rest=" in $(duration $((SECONDS - started)))"
+    if ((failures)); then
+        rest+=" with $failures problem(s)"
+    fi
+    if ((freed_total)); then
+        rest+=", freed $(size "$freed_total")"
+    fi
+
     echo
     if ((failures)); then
-        band "$red" " ✗ FINISHED " " in $took with $failures problem(s)"
+        band "$red" " ✗ FINISHED " "$rest"
     else
-        band "$green" " ✓ FINISHED " " in $took"
+        band "$green" " ✓ FINISHED " "$rest"
     fi
 
     return $((failures > 0))
