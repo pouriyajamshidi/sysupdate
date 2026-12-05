@@ -695,6 +695,22 @@ run() {
     return $((failures > 0))
 }
 
+# Makes sure only root can write to the log, and keeps it from growing
+# forever by keeping only its last 10000 lines, about 50 runs.
+prepare_log() {
+    local keep=10000
+
+    mkdir -p "$(dirname "$LOG_FILE")"
+    touch "$LOG_FILE"
+
+    if (($(wc -l <"$LOG_FILE") > keep)); then
+        tail -n "$keep" "$LOG_FILE" >"$LOG_FILE.tmp"
+        mv "$LOG_FILE.tmp" "$LOG_FILE"
+    fi
+
+    chmod 644 "$LOG_FILE"
+}
+
 main() {
     while (($#)); do
         case $1 in
@@ -749,7 +765,7 @@ main() {
         exit 1
     fi
 
-    mkdir -p "$(dirname "$LOG_FILE")"
+    prepare_log
 
     run 2>&1 | tee >(sed -u 's/\x1b\[[0-9;]*m//g; s/\x1b(B//g' >>"$LOG_FILE")
     exit "${PIPESTATUS[0]}"
