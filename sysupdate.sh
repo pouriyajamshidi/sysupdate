@@ -272,17 +272,30 @@ show_upgrades() {
         if (length(new) > w3) w3 = length(new)
     }
 
-    function show(group, title,   i, f, arrow) {
+    function show(group, title,   i, f, arrow, cut) {
         if (!count[group]) return
         printf "%s%s %d package(s):%s\n", bold, title, count[group], reset
         for (i = 1; i <= rows; i++) {
             if (row_group[i] != group) continue
             split(row[i], f, SUBSEP)
             arrow = (f[2] != "" && f[3] != "") ? "→" : " "
-            printf "  %-*s  %-*s %s%s%s %s%-*s%s  %8s\n", w1, f[1], w2, f[2],
-                dim, arrow, reset, green, w3, f[3], reset, f[4]
+            # The part of the new version that stays the same is plain,
+            # the part that changes is bold green
+            cut = changed_from(f[2], f[3])
+            printf "  %-*s  %-*s %s%s%s %s%s%s%s%*s  %8s\n", w1, f[1], w2, f[2],
+                dim, arrow, reset, substr(f[3], 1, cut - 1), green bold,
+                substr(f[3], cut), reset, w3 - length(f[3]), "", f[4]
         }
         print ""
+    }
+
+    # Where the new version starts to differ from the old one. It goes back
+    # to the start of that number, so 2.11 to 2.12 marks "12", not just "2".
+    function changed_from(old, new,   i) {
+        i = 1
+        while (i <= length(old) && substr(old, i, 1) == substr(new, i, 1)) i++
+        while (i > 1 && substr(new, i - 1, 1) ~ /[[:alnum:]]/) i--
+        return i
     }
 
     END {
