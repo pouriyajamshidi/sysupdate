@@ -7,7 +7,7 @@ set -uo pipefail
 # Bump it with every change that is pushed: the last number for fixes, the
 # middle one for new things, and the first one for changes that break how
 # sysupdate is used, like a removed option
-VERSION=1.0.0
+VERSION=1.1.0
 
 # Where sysupdate is installed from, see the README
 SELF_URL=https://raw.githubusercontent.com/pouriyajamshidi/sysupdate/master/sysupdate.sh
@@ -16,6 +16,7 @@ LOG_FILE=${SYSUPDATE_LOG:-/var/log/sysupdate.txt}
 JOURNAL_KEEP=${SYSUPDATE_JOURNAL_KEEP:-14d}
 TARGET_USER=${SYSUPDATE_USER:-${SUDO_USER:-}}
 GITHUB_LIST=${SYSUPDATE_GITHUB_LIST:-/etc/sysupdate/github}
+UNDO_DIR=/var/lib/sysupdate/undo
 
 if [[ -t 1 ]]; then
     bold=$(tput bold)
@@ -33,6 +34,8 @@ else
 fi
 
 failures=0
+revert_last=0
+undo_run=""
 update_sysupdate=0
 sections=0
 section_color=$cyan
@@ -300,6 +303,8 @@ What to run:
                     the above, then offer to upgrade the Docker Compose
                     services that use them, and the images no container
                     uses, asking before each one
+      --revert      put back what the last run changed, asking before
+                    each part (see "Going back" in the README)
 
 Settings:
   -u, --user USER   whose toolchains and caches to look after
@@ -942,6 +947,7 @@ replace_tool() {
         return 1
     fi
 
+    save_file "$path" "$command $(tool_version "$path" || echo "(no version)")"
     cp -p "$new" "$path.new" && mv -f "$path.new" "$path" || return 1
     echo "Put $command $latest in $path"
 }
@@ -1640,6 +1646,7 @@ replace_self() {
         return 1
     fi
 
+    save_file "$path" "sysupdate $VERSION"
     cp "$new" "$path.new" &&
         chown --reference="$path" "$path.new" &&
         chmod --reference="$path" "$path.new" &&
@@ -1648,15 +1655,140 @@ replace_self() {
     echo "Put the new sysupdate in $path, it is used from the next run"
 }
 
-run() {
-    local started=$SECONDS rest
+# Puts back what the last run changed, asking before each part. What is
+# put back is removed from the run's folder, and so is the folder once it
+# is empty, so the next --revert goes one run further back.
+revert() {
+    local started=$SECONDS run
 
-    # prepare_log looks for the "sysupdate - " line to tell runs apart
+    header
+
+    run=$(saved_runs | tail -n 1)
+    if [[ -z $run ]]; then
+        echo
+        echo "Nothing to revert: no run has saved anything in $UNDO_DIR"
+        return 0
+    fi
+
+    section "Revert"
+    echo "Putting back what the run of ${run##*/} changed"
+
+    if [[ -f $run/files.list ]]; then
+        revert_files "$run"
+    fi
+
+    find "$run" -depth -type d -empty -delete
+    if [[ -d $run ]]; then
+        echo
+        echo "What was not put back is kept in $run"
+    fi
+
+    summary
+    finished "$started"
+    return $((failures > 0))
+}
+
+# Asks before putting back each file the run replaced. The ones left are
+# written back to the list.
+revert_files() {
+    local run=$1 lines line path what left=()
+
+    mapfile -t lines <"$run/files.list"
+    for line in "${lines[@]}"; do
+        IFS='|' read -r path what <<<"$line"
+
+        if ask "Put back $what in $path?" &&
+            step "Putting back $what" put_back "$run/files$path" "$path"; then
+            rm "$run/files$path"
+        else
+            left+=("$line")
+        fi
+    done
+
+    if ((${#left[@]})); then
+        printf '%s\n' "${left[@]}" >"$run/files.list"
+    else
+        rm "$run/files.list"
+    fi
+}
+
+# Moves the copy over the file, so a copy that is running right now keeps
+# working, like when it was replaced
+put_back() {
+    cp -p "$1" "$2.new" && mv -f "$2.new" "$2" || return 1
+    echo "Put back $2"
+}
+
+# Each run keeps a copy of what it changes in a folder of its own, named
+# after when it started, so --revert can put it back
+prepare_undo() {
+    undo_run=$UNDO_DIR/$(date +%F_%H-%M-%S)
+    mkdir -p "$undo_run"
+    chmod 700 "$UNDO_DIR"
+}
+
+# Keeps a copy of a file that is about to be replaced, in the same place
+# under the run's files folder, and notes what it is, like "rg 14.1.1"
+save_file() {
+    local path=$1 what=$2
+
+    mkdir -p "$undo_run/files${path%/*}"
+    cp -p "$path" "$undo_run/files$path" || return 1
+    printf '%s|%s\n' "$path" "$what" >>"$undo_run/files.list"
+}
+
+# Removes this run's folder if nothing was saved in it, and keeps only
+# the last 3 runs that saved something, since the copies take space
+finish_undo() {
+    local run
+
+    rmdir "$undo_run" 2>/dev/null
+    saved_runs | head -n -3 | while read -r run; do
+        rm -rf "$run"
+    done
+}
+
+# Prints the folder of each run that saved something, oldest first
+saved_runs() {
+    find "$UNDO_DIR" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort
+}
+
+# prepare_log looks for the "sysupdate - " line to tell runs apart
+header() {
     rule
     printf '%ssysupdate%s - %s on %s%s%s %s(version %s)%s\n' \
         "$magenta$bold" "$nocolor" "$(date '+%F %T')" "$bold" "$HOSTNAME" "$nocolor" \
         "$dim" "$VERSION" "$nocolor"
     rule
+}
+
+# Ends the run with a green or red FINISHED band, with how long it took,
+# how many problems there were and how much space was freed
+finished() {
+    local rest
+
+    rest=" in $(duration $((SECONDS - $1)))"
+
+    if ((failures)); then
+        rest+=" with $failures problem(s)"
+    fi
+    if ((freed_total)); then
+        rest+=", freed $(size "$freed_total")"
+    fi
+
+    echo
+    if ((failures)); then
+        band "$red" " ✗ FINISHED " "$rest"
+    else
+        band "$green" " ✓ FINISHED " "$rest"
+    fi
+}
+
+run() {
+    local started=$SECONDS
+
+    header
+    prepare_undo
 
     if ((update_sysupdate)); then
         section "sysupdate"
@@ -1737,6 +1869,7 @@ run() {
         fi
     fi
 
+    finish_undo
     summary
 
     if reboot_required; then
@@ -1744,20 +1877,7 @@ run() {
         ask_reboot
     fi
 
-    rest=" in $(duration $((SECONDS - started)))"
-    if ((failures)); then
-        rest+=" with $failures problem(s)"
-    fi
-    if ((freed_total)); then
-        rest+=", freed $(size "$freed_total")"
-    fi
-
-    echo
-    if ((failures)); then
-        band "$red" " ✗ FINISHED " "$rest"
-    else
-        band "$green" " ✓ FINISHED " "$rest"
-    fi
+    finished "$started"
 
     # Done last, so a reboot now does not cut the run short
     if [[ -n $reboot_at ]]; then
@@ -1788,6 +1908,8 @@ prepare_log() {
 }
 
 main() {
+    local picked
+
     while (($#)); do
         case $1 in
         -a | --all)
@@ -1811,6 +1933,10 @@ main() {
             ;;
         --self)
             update_sysupdate=1
+            shift
+            ;;
+        --revert)
+            revert_last=1
             shift
             ;;
         --snaps)
@@ -1891,7 +2017,14 @@ main() {
         esac
     done
 
-    if ((update_sysupdate + update_packages + update_snaps + update_flatpaks + trim_journal + update_toolchains + clean_caches + update_github + clean_docker + check_docker_images == 0)); then
+    picked=$((update_sysupdate + update_packages + update_snaps + update_flatpaks + trim_journal + update_toolchains + clean_caches + update_github + clean_docker + check_docker_images))
+
+    if ((revert_last && picked)); then
+        echo "--revert runs on its own, with no other things to run" >&2
+        exit 1
+    fi
+
+    if ((!revert_last && !picked)); then
         echo "Nothing to do, pick what to run" >&2
         usage >&2
         exit 1
@@ -1911,7 +2044,13 @@ main() {
 
     prepare_log
 
-    run 2>&1 | tee >(sed -u 's/\x1b\[[0-9;]*m//g; s/\x1b(B//g' >>"$LOG_FILE")
+    {
+        if ((revert_last)); then
+            revert
+        else
+            run
+        fi
+    } 2>&1 | tee >(sed -u 's/\x1b\[[0-9;]*m//g; s/\x1b(B//g' >>"$LOG_FILE")
     exit "${PIPESTATUS[0]}"
 }
 

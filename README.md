@@ -74,6 +74,8 @@ What to run:
                     the above, then offer to upgrade the Docker Compose
                     services that use them, and the images no container
                     uses, asking before each one
+      --revert      put back what the last run changed, asking before
+                    each part (see "Going back" in the README)
 
 Settings:
   -u, --user USER   whose toolchains and caches to look after
@@ -182,6 +184,25 @@ Docker Compose services are upgraded with the same `docker compose` command you 
 Containers not started by Docker Compose are skipped, since Docker can't make them again with the same options.
 
 An image no container uses is upgraded on its own: the newer one is pulled and the old one removed, so you are not left with both.
+
+## Going back
+
+If an upgrade breaks something, `--revert` puts back what the last run changed:
+
+```bash
+sudo sysupdate --revert
+```
+
+```text
+ ?  Put back lazygit 0.66.3 in /usr/local/bin/lazygit? [y/N] y
+```
+
+Before it replaces something, each run keeps a copy of the old one in a folder of its own under `/var/lib/sysupdate/undo`. `--revert` asks before putting back each thing, and with `--yes` it puts back all of them. What is put back is removed from the folder, and the folder once it is empty, so running `--revert` again goes one run further back. What you say no to is kept. Only the last 3 runs that changed something are kept, since the copies take space.
+
+What can be put back:
+
+- GitHub tools that were unpacked and put in place of the old program
+- sysupdate itself, after `--self`
 
 ## What it does
 
