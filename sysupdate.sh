@@ -157,10 +157,9 @@ step() {
     local label=$1 started=$SECONDS failed=0 took
     shift
 
-    # The heading gets a small colored band, like warnings and questions,
-    # so each step is easy to spot
-    printf '\n%s ▸ %s %s%s%s\n\n' "$section_color$bold$reverse" "$nocolor" \
-        "$section_color$bold" "$label" "$nocolor"
+    # The heading is in a colored band, like the section titles but with
+    # no line after it, so each step is easy to spot
+    printf '\n%s ▸ %s %s\n' "$section_color$bold$reverse" "$label" "$nocolor"
 
     "$@" || failed=1
     took=$((SECONDS - started))
