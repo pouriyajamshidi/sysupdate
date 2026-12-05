@@ -182,7 +182,8 @@ What to run:
                     or restarted)
       --upgrade-images
                     the above, then offer to upgrade the Docker Compose
-                    services that use them, asking before each one
+                    services that use them, and the images no container
+                    uses, asking before each one
 
 Settings:
   -u, --user USER   whose toolchains and caches to look after
@@ -965,11 +966,32 @@ upgrade_project() {
     rm -rf "$backups"
 }
 
+# Upgrades an image no container uses: pulls the newer one, then removes
+# the old one, since nothing needs it anymore. After a pull under the same
+# tag the old copy is left with no tag, and is removed unless another tag
+# still points to it.
+upgrade_unused_image() {
+    local name=$1 action=$2 major=$3 tag="" old_id new
+
+    choose_upgrade "$name" "$action" "$major" " (no container uses it, the old one is removed)" || return 0
+
+    old_id=$(docker image inspect --format '{{.Id}}' "$name")
+    new=${name%:*}:${tag:-${name##*:}}
+
+    step "Pulling $new" docker pull "$new" || return 0
+
+    if [[ -n $tag ]]; then
+        step "Removing $name" docker rmi "$name"
+    elif [[ $(docker image inspect --format '{{len .RepoTags}}' "$old_id" 2>/dev/null) == 0 ]]; then
+        step "Removing the old copy of $name" docker rmi "$old_id"
+    fi
+}
+
 # Offers to upgrade what uses the images that have a newer version out.
 # Only Docker Compose services are upgraded: a container started by hand
-# can't be made again with the same options. It asks before each one, so
-# with no one to ask, like when run from cron, it does nothing unless
-# --yes is given.
+# can't be made again with the same options. Images no container uses are
+# upgraded on their own. It asks before each one, so with no one to ask,
+# like when run from cron, it does nothing unless --yes is given.
 upgrade_images() {
     local upgrade name action major projects project skipped container
 
@@ -996,6 +1018,10 @@ upgrade_images() {
         for project in "${projects[@]}"; do
             upgrade_project "$name" "$action" "$major" "$project"
         done
+
+        if ((${#skipped[@]} + ${#projects[@]} == 0)); then
+            upgrade_unused_image "$name" "$action" "$major"
+        fi
     done
 }
 

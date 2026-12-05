@@ -66,7 +66,8 @@ What to run:
                     or restarted)
       --upgrade-images
                     the above, then offer to upgrade the Docker Compose
-                    services that use them, asking before each one
+                    services that use them, and the images no container
+                    uses, asking before each one
 
 Settings:
   -u, --user USER   whose toolchains and caches to look after
@@ -131,16 +132,20 @@ sudo sysupdate --upgrade-images
   2) 13.0.1, a new major version
   [1/2/N] 2
 
-? Pull the newer debian:bookworm-slim and recreate builder in tools? [y/N] y
+? Pull the newer debian:bookworm-slim for builder in tools? [y/N] y
+
+? Upgrade grafana/loki:3.7.8 to 3.7.11 (no container uses it, the old one is removed)? [y/N] y
 ```
 
-It only upgrades Docker Compose services, using the same `docker compose` command you would run in that project:
+Docker Compose services are upgraded with the same `docker compose` command you would run in that project:
 
 - When a newer version is out in the same major, like 12.1.0 to 12.3.2, it changes the tag in the compose file, then pulls the image and recreates the services. If that fails, the compose file is put back and the old version started again. If the tag is not written out in the compose file, for example because it comes from an `.env` file, you are told to change it by hand.
 - When a newer image is out under the same tag, like `latest`, it pulls it and recreates the services.
 - When a new major version is out, like 12 to 13, it is done the same way. If there is also an upgrade in the same major, you pick which one you want. A new major version can need manual steps, so `--yes` never says yes to it.
 
 Containers not started by Docker Compose are skipped, since Docker can't make them again with the same options.
+
+An image no container uses is upgraded on its own: the newer one is pulled and the old one removed, so you are not left with both.
 
 ## What it does
 
