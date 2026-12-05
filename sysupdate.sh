@@ -44,6 +44,7 @@ check_docker_images=0
 upgrade_docker_images=0
 prune_images=0
 assume_yes=0
+reboot_at=""
 docker_containers=""
 image_upgrades=()
 step_labels=()
@@ -1179,6 +1180,56 @@ reboot_required() {
     fi
 }
 
+# Asks when to reboot, in words like `at` takes: now, 18:30, +30 (minutes),
+# +2 hours or tomorrow 04:00. An empty answer means no reboot. The answer
+# goes in reboot_at, in the form shutdown takes. With --yes, or no
+# terminal to ask, like when run from cron, there is no reboot.
+ask_reboot() {
+    local question="$cyan$bold$reverse ? $nocolor When to reboot? Like now, 18:30 or tomorrow 04:00 [Enter to skip]"
+    local answer
+
+    echo
+    if ((assume_yes)); then
+        echo "$question skipped (--yes)"
+        return 0
+    fi
+
+    if [[ ! -t 0 ]]; then
+        echo "$question skipped (no terminal to ask)"
+        return 0
+    fi
+
+    read -rp "$question " answer
+    while [[ -n $answer ]]; do
+        reboot_at=$(shutdown_time "$answer") && return 0
+        read -rp "    Not a time I can read or it has passed, try again: " answer
+    done
+}
+
+# Turns a time like now, 18:30, +30 or tomorrow 04:00 into minutes from
+# now, like +90, which shutdown takes for any time ahead. A time of day
+# that has passed today means tomorrow, like with `at`. Fails for a time
+# it can't read, or one that has passed.
+shutdown_time() {
+    local when=$1 now at
+
+    # +30 means 30 minutes, like with shutdown
+    if [[ $when =~ ^\+[0-9]+$ ]]; then
+        when+=" minutes"
+    fi
+
+    now=$(date +%s)
+    at=$(date -d "$when" +%s 2>/dev/null) || return 1
+    if ((at < now)); then
+        at=$(date -d "$when tomorrow" +%s 2>/dev/null) || return 1
+    fi
+    if ((at < now)); then
+        return 1
+    fi
+
+    echo "+$(((at - now + 59) / 60))"
+}
+
 run() {
     local started=$SECONDS rest
 
@@ -1251,6 +1302,7 @@ run() {
 
     if reboot_required; then
         warn "A reboot is required"
+        ask_reboot
     fi
 
     rest=" in $(duration $((SECONDS - started)))"
@@ -1266,6 +1318,12 @@ run() {
         band "$red" " ✗ FINISHED " "$rest"
     else
         band "$green" " ✓ FINISHED " "$rest"
+    fi
+
+    # Done last, so a reboot now does not cut the run short
+    if [[ -n $reboot_at ]]; then
+        echo
+        shutdown -r "$reboot_at"
     fi
 
     return $((failures > 0))
