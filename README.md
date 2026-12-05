@@ -54,7 +54,7 @@ What to run:
       --flatpaks    update flatpaks and remove unused runtimes
       --journal     trim the systemd journal
   -t, --toolchains  update the user's own toolchains: rustup, choosenim,
-                    nimble and v
+                    nimble, v, pyenv and uv
   -d, --docker      prune stopped containers, dangling images, unused
                     networks and the build cache, asking first
       --docker-volumes
@@ -82,7 +82,7 @@ The rest is controlled through environment variables:
 | `SYSUPDATE_USER` | `$SUDO_USER` | Same as `--user` |
 | `SYSUPDATE_JOURNAL_KEEP` | `14d` | How much systemd journal to keep |
 
-`--toolchains` covers the toolchains that live in a home directory rather than in the system package manager. Each one is only touched if that user actually has it: `rustup`, `choosenim` (stable, devel and itself), `nimble` and `v`. Running with `sudo` already picks up `$SUDO_USER`, so `--user` is mostly for `cron`.
+`--toolchains` covers the toolchains that live in a home directory rather than in the system package manager. Each one is only touched if that user actually has it: `rustup`, `choosenim` (stable, devel and itself), `nimble`, `v`, `pyenv` and `uv`. `pyenv` is updated with its `pyenv update` plugin when it has one, and with `git pull` otherwise. `uv` can only update itself when it was installed with its own installer, so a `uv` from `pip` or another package manager is left alone. Running with `sudo` already picks up `$SUDO_USER`, so `--user` is mostly for `cron`.
 
 Docker cleanup can throw away something you still want, so it asks before pruning:
 

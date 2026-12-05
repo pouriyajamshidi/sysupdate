@@ -168,7 +168,7 @@ What to run:
       --flatpaks    update flatpaks and remove unused runtimes
       --journal     trim the systemd journal
   -t, --toolchains  update the user's own toolchains: rustup, choosenim,
-                    nimble and v
+                    nimble, v, pyenv and uv
   -d, --docker      prune stopped containers, dangling images, unused
                     networks and the build cache, asking first
       --docker-volumes
@@ -435,7 +435,7 @@ update_user_tools() {
         return 0
     fi
 
-    user_bin="$home/.nimble/bin:$home/.cargo/bin:$home/.local/bin"
+    user_bin="$home/.nimble/bin:$home/.cargo/bin:$home/.local/bin:$home/.pyenv/bin"
 
     update_user_tool rustup "rustup update"
     update_user_tool choosenim "choosenim update self"
@@ -443,6 +443,19 @@ update_user_tools() {
     update_user_tool choosenim "choosenim update stable"
     update_user_tool nimble "nimble -y install nimble"
     update_user_tool v "v up"
+
+    # "pyenv update" comes from a plugin. Without it, pyenv is a git clone.
+    if grep -qx update < <(user_run "pyenv commands" 2>/dev/null); then
+        update_user_tool pyenv "pyenv update"
+    elif [[ -d $home/.pyenv/.git ]]; then
+        update_user_tool git "git -C ~/.pyenv pull --ff-only"
+    fi
+
+    # uv can only update itself when it came from its own installer, which
+    # leaves this file behind
+    if [[ -f $home/.config/uv/uv-receipt.json ]]; then
+        update_user_tool uv "uv self update"
+    fi
 }
 
 docker_running() {
