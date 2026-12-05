@@ -129,15 +129,16 @@ pick() {
 # Runs one step of the update under a heading, and notes how it went and
 # how long it took for the summary at the end
 step() {
-    local label=$1 started=$SECONDS failed=0
+    local label=$1 started=$SECONDS failed=0 took
     shift
 
     printf '\n%s▸%s %s%s%s\n' "$section_color$bold" "$nocolor" "$bold" "$label" "$nocolor"
 
     "$@" || failed=1
+    took=$((SECONDS - started))
 
     step_labels+=("$label")
-    step_seconds+=($((SECONDS - started)))
+    step_seconds+=("$took")
     step_failed+=("$failed")
 
     if ((failed)); then
@@ -145,6 +146,8 @@ step() {
         printf '\n%s✗ %s failed%s\n' "$red$bold" "$label" "$nocolor"
         return 1
     fi
+
+    printf '%s✓ done in %s%s\n' "$green" "$(duration "$took")" "$nocolor"
 }
 
 # Lists every step that ran with a mark for how it went and how long it took
