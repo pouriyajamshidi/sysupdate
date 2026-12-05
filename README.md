@@ -123,6 +123,8 @@ Containers not started by Docker Compose are skipped, since Docker can't make th
 | Any | `snap refresh`, `flatpak update` | disabled snap revisions, unused Flatpak runtimes, journal trim |
 | Docker (opt-in) | - | stopped containers, dangling images, unused networks, build cache, anonymous volumes |
 
+On Debian, before upgrading, it shows a table of the packages that will change, with their old and new versions and download size, much like `nala` does.
+
 If a reboot is required afterwards, it says so. If DKMS is installed, it also checks that every DKMS module (such as the NVIDIA driver) is built for the newest kernel, so you find out before rebooting instead of after.
 
 ## What a run looks like
@@ -135,6 +137,14 @@ sysupdate - 2026-09-12 04:00:01
 ==> Refreshing package lists
 Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease
 ...
+
+==> Checking what will change
+Upgrading 7 package(s):
+  bsdutils    1:2.39.3-9ubuntu6.6  1:2.39.3-9ubuntu6.7     97 KB
+  libssl3t64  3.0.13-0ubuntu3.16   3.0.13-0ubuntu3.18     1.9 MB
+  ...
+
+Download size: 3.6 MB
 
 ==> Upgrading packages
 7 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.

@@ -102,6 +102,92 @@ apt_update() {
     return 1
 }
 
+# Shows what the upgrade will do before it starts, like nala: a table of
+# the packages with their old and new versions and download size. apt
+# lists them in a dry run, and --print-uris gives the size of each file
+# it still has to download.
+show_upgrades() {
+    local plan files
+
+    plan=$(LC_ALL=C apt-get -s full-upgrade) || return 1
+    files=$(apt-get --print-uris -qq full-upgrade) || return 1
+
+    awk '
+    function human(bytes) {
+        if (bytes == "") return ""
+        if (bytes >= 1e9) return sprintf("%.1f GB", bytes / 1e9)
+        if (bytes >= 1e6) return sprintf("%.1f MB", bytes / 1e6)
+        return sprintf("%d KB", (bytes + 999) / 1000)
+    }
+
+    # Files look like: url name_version_arch.deb size hash
+    FNR == NR {
+        n = split($2, part, "_")
+        sub(/\.deb$/, "", part[n])
+        size[part[1] "_" part[n]] = $3
+        total += $3
+        next
+    }
+
+    # Inst name [old] (new repo [arch]), with no [old] for a new package
+    /^Inst / {
+        name = $2
+        old = ($3 ~ /^\[/) ? substr($3, 2, length($3) - 2) : ""
+        match($0, /\([^ ]+/)
+        new = substr($0, RSTART + 1, RLENGTH - 1)
+        match($0, /\[[^]]+\]\)/)
+        arch = substr($0, RSTART + 1, RLENGTH - 3)
+        sub(/:.*/, "", name)
+        add(old == "" ? "install" : "upgrade", $2, old, new, human(size[name "_" arch]))
+        next
+    }
+
+    # Remv name [old]
+    /^Remv / {
+        add("remove", $2, substr($3, 2, length($3) - 2), "", "")
+        next
+    }
+
+    # Kept back packages are listed under a heading, two spaces in
+    /kept back:$|deferred due to phasing:$/ { in_kept = 1; next }
+    in_kept && /^  / { for (i = 1; i <= NF; i++) kept = kept " " $i; kept_count += NF; next }
+    { in_kept = 0 }
+
+    function add(group, name, old, new, size) {
+        rows++
+        row_group[rows] = group
+        row[rows] = name SUBSEP old SUBSEP new SUBSEP size
+        count[group]++
+        if (length(name) > w1) w1 = length(name)
+        if (length(old) > w2) w2 = length(old)
+        if (length(new) > w3) w3 = length(new)
+    }
+
+    function show(group, title,   i, f) {
+        if (!count[group]) return
+        printf "%s %d package(s):\n", title, count[group]
+        for (i = 1; i <= rows; i++) {
+            if (row_group[i] != group) continue
+            split(row[i], f, SUBSEP)
+            printf "  %-*s  %-*s  %-*s  %8s\n", w1, f[1], w2, f[2], w3, f[3], f[4]
+        }
+        print ""
+    }
+
+    END {
+        if (!rows && !kept_count) {
+            print "Everything is up to date"
+            exit
+        }
+        show("upgrade", "Upgrading")
+        show("install", "Installing")
+        show("remove", "Removing")
+        if (kept_count) printf "Kept back %d package(s):%s\n\n", kept_count, kept
+        printf "Download size: %s\n", total ? human(total) : "nothing, all in the cache"
+    }
+    ' <(printf '%s\n' "$files") <(printf '%s\n' "$plan")
+}
+
 update_debian() {
     # If something else is installing packages, like unattended-upgrades,
     # wait up to 5 minutes for it to finish instead of failing right away
@@ -110,6 +196,7 @@ update_debian() {
     export DEBIAN_FRONTEND=noninteractive
 
     step "Refreshing package lists" apt_update
+    step "Checking what will change" show_upgrades
     # Keep our own version of a changed config file instead of asking,
     # the new one is saved next to it as .dpkg-dist
     step "Upgrading packages" "${apt[@]}" full-upgrade -y \
