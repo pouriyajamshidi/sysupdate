@@ -7,7 +7,7 @@ set -uo pipefail
 # Bump it with every change that is pushed: the last number for fixes, the
 # middle one for new things, and the first one for changes that break how
 # sysupdate is used, like a removed option
-VERSION=1.1.0
+VERSION=1.1.1
 
 # Where sysupdate is installed from, see the README
 SELF_URL=https://raw.githubusercontent.com/pouriyajamshidi/sysupdate/master/sysupdate.sh
@@ -779,13 +779,16 @@ tool_paths() {
 # --version, then -V, then version, since tools differ. Only an answer
 # from a run that went fine counts: hugo fails on --version and prints its
 # help, which has a time like 22:30:00.00 in it. The program runs as the
-# owner of the file, so one in a user's home never runs as root.
+# owner of the file, so one in a user's home never runs as root. The owner
+# is given by its number, since a file unpacked from an archive can belong
+# to a number no user on this machine has.
 tool_version() {
-    local path=$1 owner flag out version
+    local path=$1 uid gid flag out version
 
-    owner=$(stat -c %U "$path")
+    read -r uid gid < <(stat -c '%u %g' "$path")
     for flag in --version -V version; do
-        out=$(runuser -u "$owner" -- timeout 5 "$path" "$flag" </dev/null 2>&1) || continue
+        out=$(setpriv --reuid "$uid" --regid "$gid" --clear-groups -- \
+            timeout 5 "$path" "$flag" </dev/null 2>&1) || continue
         version=$(grep -oE '[0-9]+(\.[0-9]+)+' <<<"$out" | head -n 1)
 
         if [[ -n $version ]]; then
