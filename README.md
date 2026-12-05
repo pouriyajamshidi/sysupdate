@@ -41,7 +41,7 @@ You can also make a `cron` job to run it at the time of your liking:
 0 4 * * 6 /usr/local/bin/sysupdate --all --yes --user yourname
 ```
 
-`cron` runs as root with no `$SUDO_USER`, so name the user explicitly there if you want your toolchains updated too. There is also no one there to answer questions, so `--yes` answers yes to all of them. Without it, the steps that ask first are skipped.
+`cron` runs as root with no `$SUDO_USER`, so name the user explicitly there if you want your toolchains and caches looked after too. There is also no one there to answer questions, so `--yes` answers yes to all of them. Without it, the steps that ask first are skipped.
 
 ## Configuration
 
@@ -55,6 +55,8 @@ What to run:
       --journal     trim the systemd journal
   -t, --toolchains  update the user's own toolchains: rustup, choosenim,
                     nimble, v, pyenv and uv
+  -c, --caches      clean the user's caches: the go build cache, the uv
+                    cache entries nothing uses anymore, and the pip cache
   -d, --docker      prune stopped containers, dangling images, unused
                     networks and the build cache, asking first
       --docker-volumes
@@ -67,7 +69,8 @@ What to run:
                     services that use them, asking before each one
 
 Settings:
-  -u, --user USER   whose toolchains to update (default: $SUDO_USER)
+  -u, --user USER   whose toolchains and caches to look after
+                    (default: $SUDO_USER)
   -y, --yes         answer yes to every question, like when run from cron,
                     except moving to a new major version
   -v, --version     show the version
@@ -83,6 +86,8 @@ The rest is controlled through environment variables:
 | `SYSUPDATE_JOURNAL_KEEP` | `14d` | How much systemd journal to keep |
 
 `--toolchains` covers the toolchains that live in a home directory rather than in the system package manager. Each one is only touched if that user actually has it: `rustup`, `choosenim` (stable, devel and itself), `nimble`, `v`, `pyenv` and `uv`. `pyenv` is updated with its `pyenv update` plugin when it has one, and with `git pull` otherwise. `uv` can only update itself when it was installed with its own installer, so a `uv` from `pip` or another package manager is left alone. Running with `sudo` already picks up `$SUDO_USER`, so `--user` is mostly for `cron`.
+
+`--caches` cleans the caches in that same user's home, again only for the tools they have. It sticks to what is safe to lose: `go clean -cache` removes the build cache, which Go rebuilds as needed, `uv cache prune` removes only the entries nothing uses anymore, and `pip cache purge` empties the pip cache. The Go module cache and the rest of the uv cache are left alone, so nothing has to be downloaded again.
 
 Docker cleanup can throw away something you still want, so it asks before pruning:
 
@@ -145,6 +150,7 @@ Containers not started by Docker Compose are skipped, since Docker can't make th
 | Fedora, RHEL, CentOS, Oracle | `dnf`/`yum upgrade --refresh` | `autoremove`, `clean all` |
 | Arch | `pacman -Syu` | orphan removal, `paccache -rk1` |
 | Any | `snap refresh`, `flatpak update` | disabled snap revisions, unused Flatpak runtimes, journal trim |
+| Your user | `rustup`, `choosenim`, `nimble`, `v`, `pyenv`, `uv` | Go build cache, unused uv cache, pip cache |
 | Docker | - | stopped containers, dangling images, unused networks, build cache, anonymous volumes |
 
 On Debian, before upgrading, it shows a table of the packages that will change, with their old and new versions and download size, much like `nala` does.

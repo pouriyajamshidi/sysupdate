@@ -24,12 +24,14 @@ else
 fi
 
 failures=0
+user_home=""
 user_bin=""
 update_packages=0
 update_snaps=0
 update_flatpaks=0
 trim_journal=0
 update_toolchains=0
+clean_caches=0
 clean_docker=0
 clean_docker_volumes=0
 check_docker_images=0
@@ -169,6 +171,8 @@ What to run:
       --journal     trim the systemd journal
   -t, --toolchains  update the user's own toolchains: rustup, choosenim,
                     nimble, v, pyenv and uv
+  -c, --caches      clean the user's caches: the go build cache, the uv
+                    cache entries nothing uses anymore, and the pip cache
   -d, --docker      prune stopped containers, dangling images, unused
                     networks and the build cache, asking first
       --docker-volumes
@@ -181,7 +185,8 @@ What to run:
                     services that use them, asking before each one
 
 Settings:
-  -u, --user USER   whose toolchains to update (default: $SUDO_USER)
+  -u, --user USER   whose toolchains and caches to look after
+                    (default: $SUDO_USER)
   -y, --yes         answer yes to every question, like when run from cron,
                     except moving to a new major version
   -v, --version     show the version
@@ -412,7 +417,7 @@ user_run() {
     su - "$TARGET_USER" -c "export PATH=\"$user_bin:\$PATH\"; $1"
 }
 
-update_user_tool() {
+user_tool() {
     local tool=$1 command=$2
 
     user_run "command -v $tool" >/dev/null 2>&1 || return 0
@@ -420,42 +425,55 @@ update_user_tool() {
     step "$TARGET_USER: $command" user_run "$command"
 }
 
-update_user_tools() {
+# Finds the home of the user whose toolchains and caches to look after, and
+# the folders their tools are usually in
+find_user() {
     if [[ -z $TARGET_USER ]]; then
-        warn "Not updating toolchains: no user to update them for, see --user"
-        return 0
+        warn "Not touching toolchains or caches: no user to do it for, see --user"
+        return 1
     fi
 
-    local home
-    home=$(getent passwd "$TARGET_USER" | cut -d: -f6)
+    user_home=$(getent passwd "$TARGET_USER" | cut -d: -f6)
 
-    if [[ -z $home ]]; then
+    if [[ -z $user_home ]]; then
         warn "no such user: $TARGET_USER"
         failures=$((failures + 1))
-        return 0
+        return 1
     fi
 
-    user_bin="$home/.nimble/bin:$home/.cargo/bin:$home/.local/bin:$home/.pyenv/bin"
+    user_bin="$user_home/.nimble/bin:$user_home/.cargo/bin:$user_home/.local/bin"
+    user_bin+=":$user_home/.pyenv/bin:/usr/local/go/bin"
+}
 
-    update_user_tool rustup "rustup update"
-    update_user_tool choosenim "choosenim update self"
-    update_user_tool choosenim "choosenim update devel"
-    update_user_tool choosenim "choosenim update stable"
-    update_user_tool nimble "nimble -y install nimble"
-    update_user_tool v "v up"
+update_user_tools() {
+    user_tool rustup "rustup update"
+    user_tool choosenim "choosenim update self"
+    user_tool choosenim "choosenim update devel"
+    user_tool choosenim "choosenim update stable"
+    user_tool nimble "nimble -y install nimble"
+    user_tool v "v up"
 
     # "pyenv update" comes from a plugin. Without it, pyenv is a git clone.
     if grep -qx update < <(user_run "pyenv commands" 2>/dev/null); then
-        update_user_tool pyenv "pyenv update"
-    elif [[ -d $home/.pyenv/.git ]]; then
-        update_user_tool git "git -C ~/.pyenv pull --ff-only"
+        user_tool pyenv "pyenv update"
+    elif [[ -d $user_home/.pyenv/.git ]]; then
+        user_tool git "git -C ~/.pyenv pull --ff-only"
     fi
 
     # uv can only update itself when it came from its own installer, which
     # leaves this file behind
-    if [[ -f $home/.config/uv/uv-receipt.json ]]; then
-        update_user_tool uv "uv self update"
+    if [[ -f $user_home/.config/uv/uv-receipt.json ]]; then
+        user_tool uv "uv self update"
     fi
+}
+
+# Only cleans what is safe to lose: the go build cache is rebuilt as needed,
+# and uv prune keeps what is still in use. The go module cache and the rest
+# of the uv cache are left alone, so nothing has to be downloaded again.
+clean_user_caches() {
+    user_tool go "go clean -cache"
+    user_tool uv "uv cache prune"
+    user_tool pip "pip cache purge"
 }
 
 docker_running() {
@@ -1040,8 +1058,14 @@ run() {
             journalctl --vacuum-time="$JOURNAL_KEEP"
     fi
 
-    if ((update_toolchains)); then
-        update_user_tools
+    if ((update_toolchains || clean_caches)) && find_user; then
+        if ((update_toolchains)); then
+            update_user_tools
+        fi
+
+        if ((clean_caches)); then
+            clean_user_caches
+        fi
     fi
 
     if ((clean_docker || check_docker_images)) && have docker && docker_running; then
@@ -1104,6 +1128,7 @@ main() {
             update_flatpaks=1
             trim_journal=1
             update_toolchains=1
+            clean_caches=1
             clean_docker=1
             clean_docker_volumes=1
             check_docker_images=1
@@ -1128,6 +1153,10 @@ main() {
             ;;
         -t | --toolchains)
             update_toolchains=1
+            shift
+            ;;
+        -c | --caches)
+            clean_caches=1
             shift
             ;;
         -u | --user)
@@ -1176,7 +1205,7 @@ main() {
         esac
     done
 
-    if ((update_packages + update_snaps + update_flatpaks + trim_journal + update_toolchains + clean_docker + check_docker_images == 0)); then
+    if ((update_packages + update_snaps + update_flatpaks + trim_journal + update_toolchains + clean_caches + clean_docker + check_docker_images == 0)); then
         echo "Nothing to do, pick what to run" >&2
         usage >&2
         exit 1
