@@ -279,8 +279,9 @@ What to run:
                     nimble, v, pyenv and uv
   -c, --caches      clean the user's caches: the go build cache, the uv
                     cache entries nothing uses anymore, and the pip cache
-  -g, --github      show which tools in the GitHub list have a newer
-                    release out (see SYSUPDATE_GITHUB_LIST)
+  -g, --github      upgrade the tools in the GitHub list to their newest
+                    release, asking before each one (see
+                    SYSUPDATE_GITHUB_LIST)
   -d, --docker      prune stopped containers, dangling images, unused
                     networks and the build cache, asking first
       --docker-volumes
@@ -802,6 +803,140 @@ checksums_url() {
 
     grep -xF "$1.sha256" <<<"$urls" ||
         grep -iE '/[^/]*(sha256sums|checksums)(\.txt)?$' <<<"$urls" | head -n 1
+}
+
+# Offers to upgrade each tool that has a newer release out, asking before
+# each one, so with no one to ask, like when run from cron, it does nothing
+# unless --yes is given. A new major version can break things, so --yes
+# never says yes to it, like with the Docker images.
+upgrade_github_tools() {
+    local upgrade command path version latest url sums
+
+    if ((${#github_upgrades[@]} == 0)); then
+        return 0
+    fi
+
+    if ((!assume_yes)) && [[ ! -t 0 ]]; then
+        warn "Not upgrading GitHub tools: there is no terminal to ask before each one, see --yes"
+        return 0
+    fi
+
+    for upgrade in "${github_upgrades[@]}"; do
+        IFS='|' read -r command path version latest url sums <<<"$upgrade"
+
+        if [[ ${version%%.*} == "${latest%%.*}" ]]; then
+            ask "Upgrade $command from $version to $latest?" || continue
+        elif ((assume_yes)); then
+            echo
+            echo "Not upgrading $command to $latest: --yes never says yes to a new major version"
+            continue
+        else
+            ask "Upgrade $command from $version to $latest, a new major version?" || continue
+        fi
+
+        step "Upgrading $command to $latest" upgrade_github_tool "$command" "$path" "$latest" "$url" "$sums"
+    done
+}
+
+# Downloads the release file into a folder of its own, installs it from
+# there, and removes the folder. Others can read the folder, so a tool
+# in a user's home can be tried out as that user.
+upgrade_github_tool() {
+    local dir status=0
+
+    dir=$(mktemp -d)
+    chmod 755 "$dir"
+    install_release "$dir" "$@" || status=1
+    rm -rf "$dir"
+
+    return "$status"
+}
+
+# Checks the downloaded file against the release's checksums, then
+# installs it: a .deb or .rpm with the package manager, anything else by
+# taking the program out of it and putting it where the old one was.
+install_release() {
+    local dir=$1 command=$2 path=$3 latest=$4 url=$5 sums=$6 file=$1/${5##*/}
+
+    echo "Downloading $url"
+    curl -fsSL --max-time 600 -o "$file" "$url" || return 1
+    check_sum "$file" "$url" "$sums" || return 1
+
+    case $file in
+    *.deb) apt-get install -y "$file" ;;
+    *.rpm) if have dnf; then dnf install -y "$file"; else rpm -U "$file"; fi ;;
+    *) replace_tool "$dir" "$file" "$command" "$path" "$latest" ;;
+    esac
+}
+
+# Checks the file against the release's checksums. A release with none,
+# or none for this file, can't be checked, so the file is let through,
+# but it says so.
+check_sum() {
+    local file=$1 url=$2 sums=$3 name=${2##*/} want got
+
+    if [[ -z $sums ]]; then
+        echo "The release has no checksums, so the download is not checked"
+        return 0
+    fi
+
+    # Lines look like "<sum>  <name>" or "<sum> *<name>", or just the sum
+    # in a file for this one file only, like ripgrep's .sha256 files
+    want=$(curl -fsSL --max-time 30 "$sums" |
+        awk -v n="$name" '{f = $NF; sub(/^\*/, "", f); sub(/^.*\//, "", f)} NF == 1 || f == n {print $1; exit}' |
+        grep -oiE '^[0-9a-f]{64}$') || {
+        echo "No sha256 for $name in ${sums##*/}, so the download is not checked"
+        return 0
+    }
+
+    got=$(sha256sum "$file" | cut -d ' ' -f 1)
+    if [[ ${got,,} != "${want,,}" ]]; then
+        echo "The download does not match its sha256 in ${sums##*/}"
+        return 1
+    fi
+
+    echo "The download matches its sha256 in ${sums##*/}"
+}
+
+# Takes the program out of the downloaded file, makes sure it runs and
+# says it is the new version, then puts it in place of the old one, with
+# the same owner and permissions. It is moved over the old one, so a copy
+# that is running right now keeps working.
+replace_tool() {
+    local dir=$1 file=$2 command=$3 path=$4 latest=$5 new version
+
+    mkdir "$dir/out"
+    case $file in
+    *.tar.* | *.tgz | *.tbz | *.tbz2 | *.txz) tar -xf "$file" -C "$dir/out" || return 1 ;;
+    *.zip) unzip -q "$file" -d "$dir/out" || return 1 ;;
+    *.gz) gunzip -c "$file" >"$dir/out/$command" || return 1 ;;
+    *) cp "$file" "$dir/out/$command" ;;
+    esac
+
+    # A plain file has to be made runnable. In an archive it already is,
+    # which tells it apart from other files with its name, like the
+    # shell completions.
+    if [[ -f $dir/out/$command ]]; then
+        chmod +x "$dir/out/$command"
+    fi
+
+    new=$(find "$dir/out" -type f -name "$command" -perm -u=x | head -n 1)
+    if [[ -z $new ]]; then
+        echo "There is no $command in ${file##*/}"
+        return 1
+    fi
+
+    chown --reference="$path" "$new"
+    chmod --reference="$path" "$new"
+
+    version=$(tool_version "$new")
+    if [[ $version != "$latest" ]]; then
+        echo "The new $command says it is ${version:-no version}, not $latest, so it is not put in place"
+        return 1
+    fi
+
+    cp -p "$new" "$path.new" && mv -f "$path.new" "$path" || return 1
+    echo "Put $command $latest in $path"
 }
 
 docker_running() {
@@ -1503,6 +1638,7 @@ run() {
 
         if [[ -f $GITHUB_LIST ]]; then
             step "Looking for newer GitHub releases" check_github_tools
+            upgrade_github_tools
         else
             echo "No list of tools at $GITHUB_LIST, see --help"
         fi

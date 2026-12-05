@@ -57,8 +57,9 @@ What to run:
                     nimble, v, pyenv and uv
   -c, --caches      clean the user's caches: the go build cache, the uv
                     cache entries nothing uses anymore, and the pip cache
-  -g, --github      show which tools in the GitHub list have a newer
-                    release out (see SYSUPDATE_GITHUB_LIST)
+  -g, --github      upgrade the tools in the GitHub list to their newest
+                    release, asking before each one (see
+                    SYSUPDATE_GITHUB_LIST)
   -d, --docker      prune stopped containers, dangling images, unused
                     networks and the build cache, asking first
       --docker-volumes
@@ -95,7 +96,7 @@ The rest is controlled through environment variables:
 
 `--caches` cleans the caches in that same user's home, again only for the tools they have. It sticks to what is safe to lose: `go clean -cache` removes the build cache, which Go rebuilds as needed, `uv cache prune` removes only the entries nothing uses anymore, and `pip cache purge` empties the pip cache. The Go module cache and the rest of the uv cache are left alone, so nothing has to be downloaded again.
 
-Many tools, like `lazygit`, `btop` or `hwatch`, are installed by downloading them from their GitHub releases, so no package manager keeps them up to date. List them in `/etc/sysupdate/github`, one per line, and `--github` tells you which ones have a newer release out:
+Many tools, like `lazygit`, `btop` or `hwatch`, are installed by downloading them from their GitHub releases, so no package manager keeps them up to date. List them in `/etc/sysupdate/github`, one per line, and `--github` tells you which ones have a newer release out, then offers to upgrade them:
 
 ```text
 # owner/repo          command (if not named like the repo)   file pattern
@@ -112,11 +113,15 @@ hwatch   up to date (0.4.2)
 btop     1.4.7 → 1.4.8
 rg       not installed
 hugo     0.169.0 → 0.171.1
+
+ ?  Upgrade btop from 1.4.7 to 1.4.8? [y/N] y
 ```
 
 Each tool is found the way you would find it, in your own folders like `~/.local/bin` first, then the system ones. If there is more than one copy, the others are listed below it, since only the first one is looked after. Its version is what it says when run with `--version`, `-V` or `version`, so a tool that says none of these shows as "could not check".
 
 The file to download is picked by its name: it must be for Linux and this CPU, and not a checksum or the source code. A tool that came from a `.deb` or `.rpm` gets the same kind of file. When more than one file is left, the shortest name wins, which is usually the plain build, like `gnu` over `musl`. If that is not the one you want, like for hugo where you may need the extended build, give a pattern for its name as the third column. To give a pattern, also give the command.
+
+It asks before each upgrade, so from `cron` it does nothing unless you add `--yes`, which still never moves a tool to a new major version. The download is checked against the release's sha256 checksums when it has them, and it says so when it does not. A `.deb` or `.rpm` is installed with the package manager. Anything else is unpacked, and the new program must run and say it is the new version before it takes the place of the old one, keeping its owner and permissions. A tool in your home is only ever run as you, never as root.
 
 Docker cleanup can throw away something you still want, so it asks before pruning:
 
