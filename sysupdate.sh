@@ -786,6 +786,13 @@ main() {
         exit 1
     fi
 
+    # Only one run at a time, so a cron run and one by hand don't clash
+    exec 9>/run/sysupdate.lock
+    if ! flock -n 9; then
+        echo "sysupdate is already running" >&2
+        exit 1
+    fi
+
     prepare_log
 
     run 2>&1 | tee >(sed -u 's/\x1b\[[0-9;]*m//g; s/\x1b(B//g' >>"$LOG_FILE")
