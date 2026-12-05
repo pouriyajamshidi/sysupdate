@@ -141,13 +141,15 @@ step() {
     step_seconds+=("$took")
     step_failed+=("$failed")
 
+    # The end of each step is a small colored badge, like the section
+    # titles, so it is easy to spot where the step's output stops
     if ((failed)); then
         failures=$((failures + 1))
-        printf '\n%s✗ %s failed%s\n' "$red$bold" "$label" "$nocolor"
+        printf '\n%s ✗ FAILED %s %s%s%s\n' "$red$bold$reverse" "$nocolor" "$red$bold" "$label" "$nocolor"
         return 1
     fi
 
-    printf '%s✓ done in %s%s\n' "$green" "$(duration "$took")" "$nocolor"
+    printf '%s ✓ DONE %s %sin %s%s\n' "$green$bold$reverse" "$nocolor" "$green" "$(duration "$took")" "$nocolor"
 }
 
 # Lists every step that ran with a mark for how it went and how long it took

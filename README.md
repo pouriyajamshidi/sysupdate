@@ -174,7 +174,7 @@ sysupdate - 2026-09-12 04:00:01 on myserver (version 2026.12.05)
 ▸ Refreshing package lists
 Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease
 ...
-✓ done in 4s
+ ✓ DONE  in 4s
 
 ▸ Checking what will change
 Upgrading 7 package(s):
@@ -183,7 +183,7 @@ Upgrading 7 package(s):
   ...
 
 Download size: 3.6 MB
-✓ done in 1s
+ ✓ DONE  in 1s
 
 ▸ Upgrading packages
 7 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
@@ -196,13 +196,13 @@ Download size: 3.6 MB
 
 ▸ Removing snap core22 revision 1033
 core22 revision 1033 removed
-✓ done in 3s
+ ✓ DONE  in 3s
 
  JOURNAL  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 ▸ Trimming the journal to 14d
 Vacuuming done, freed 1.1G of archived journals
-✓ done in 1s
+ ✓ DONE  in 1s
 
  TOOLCHAINS AND CACHES  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
