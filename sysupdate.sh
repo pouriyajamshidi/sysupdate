@@ -65,8 +65,9 @@ Options:
                     networks and the build cache
       --docker-volumes
                     the above, plus unused anonymous volumes
-  -i, --images      show which Docker images have a newer version out
-                    (nothing is pulled or restarted)
+  -i, --images      show which Docker images have a newer version out,
+                    and the containers using them (nothing is pulled
+                    or restarted)
   -v, --version     show the version
   -h, --help        show this help
 
@@ -376,14 +377,50 @@ check_image() {
     fi
 }
 
-# Shows which images on this machine have a newer version out. Nothing is
-# pulled: the containers using them may come from compose files anywhere
-# on the disk, so updating them is left to you.
+# One line per container: the image it was made from, the ID of that
+# image, its name, its state and the compose file it came from, if any.
+list_containers() {
+    docker ps -aq | xargs -r docker inspect --format \
+        '{{.Config.Image}}|{{.Image}}|{{.Name}}|{{.State.Status}}|{{index .Config.Labels "com.docker.compose.project.config_files"}}' |
+        sed 's/<no value>$//'
+}
+
+# Prints the containers made from the image and the compose file each came
+# from, so you know where to bump the version. A container still running
+# an older copy of the image, from before the last pull, is pointed out.
+image_containers() {
+    local name=$1 containers=$2 id ref image_id container state compose note
+
+    id=$(docker image inspect --format '{{.Id}}' "$name")
+
+    while IFS='|' read -r ref image_id container state compose; do
+        # The container may name the image as docker.io/library/nginx
+        # or just nginx, with no tag meaning latest
+        ref=${ref#docker.io/}
+        ref=${ref#library/}
+        if [[ ${ref##*/} != *:* ]]; then
+            ref+=:latest
+        fi
+        if [[ $ref != "$name" ]]; then
+            continue
+        fi
+
+        note=""
+        if [[ $image_id != "$id" ]]; then
+            note=", uses an older copy: recreate it"
+        fi
+        printf '    %s (%s%s)%s\n' "${container#/}" "$state" "$note" "${compose:+ $compose}"
+    done <<<"$containers"
+}
+
+# Shows which images on this machine have a newer version out, and which
+# containers use them. Nothing is pulled: the containers may come from
+# compose files anywhere on the disk, so updating them is left to you.
 #
 # Up to 8 images are checked at the same time, each writing its answer to
 # its own file, so the list still comes out in order.
 check_images() {
-    local images i width=0 results
+    local images i width=0 results containers
 
     mapfile -t images < <(docker images --format '{{.Repository}}:{{.Tag}}' |
         grep -v '<none>' | sort -u)
@@ -402,8 +439,11 @@ check_images() {
     done
     wait
 
+    containers=$(list_containers)
+
     for i in "${!images[@]}"; do
         printf '%-*s  %s\n' "$width" "${images[i]}" "$(<"$results/$i")"
+        image_containers "${images[i]}" "$containers"
     done
 
     rm -rf "$results"

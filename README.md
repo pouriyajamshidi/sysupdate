@@ -42,8 +42,9 @@ You can also make a `cron` job to run it at the time of your liking:
                     networks and the build cache
       --docker-volumes
                     the above, plus unused anonymous volumes
-  -i, --images      show which Docker images have a newer version out
-                    (nothing is pulled or restarted)
+  -i, --images      show which Docker images have a newer version out,
+                    and the containers using them (nothing is pulled
+                    or restarted)
   -v, --version     show the version
   -h, --help        show this help
 ```
@@ -79,12 +80,16 @@ sudo sysupdate --images
 ```text
 curlimages/curl:8.22.0    8.22.0 -> 8.23.0
 grafana/grafana:12.1.0    12.1.0 -> 12.3.2 (13.0.1 also out)
+    grafana (running) /opt/monitoring/compose.yml
 golang:1.27.4             up to date
 debian:bookworm-slim      newer image out under the same tag
+    builder (exited, uses an older copy: recreate it)
 myapp:latest              could not check
 ```
 
-The registry comes from the image name, so Docker Hub, `ghcr.io`, `quay.io`, `lscr.io`, `gcr.io`, `registry.k8s.io` and any other registry that lets anyone read public images all work. A tag is only compared with tags of the same shape, so `1.27.4-alpine3.24` is never told to move to a Debian based tag. When a new major version is out, you see both the newest in your current major and the newest overall. Tags that are not a version, like `latest`, `bookworm-slim` or `3-slim`, are checked by comparing your image with the one the registry has under that tag. The same is done for a version tag that is already the newest, which catches rebuilds of that version. Images you built yourself, or that need a password to read, show as "could not check". Nothing is pulled or restarted, since your containers may be run from compose files anywhere on the disk.
+The registry comes from the image name, so Docker Hub, `ghcr.io`, `quay.io`, `lscr.io`, `gcr.io`, `registry.k8s.io` and any other registry that lets anyone read public images all work. A tag is only compared with tags of the same shape, so `1.27.4-alpine3.24` is never told to move to a Debian based tag. When a new major version is out, you see both the newest in your current major and the newest overall. Tags that are not a version, like `latest`, `bookworm-slim` or `3-slim`, are checked by comparing your image with the one the registry has under that tag. The same is done for a version tag that is already the newest, which catches rebuilds of that version. Images you built yourself, or that need a password to read, show as "could not check".
+
+Under each image you see the containers made from it and, for those started by Docker Compose, the compose file they came from, so you know where to bump the version. A container that still runs an older copy of its image, from before your last pull, is pointed out so you can recreate it. Nothing is pulled or restarted, since your containers may be run from compose files anywhere on the disk.
 
 ## What it does
 
