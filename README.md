@@ -169,6 +169,8 @@ If a reboot is required afterwards, it says so. If DKMS is installed, it also ch
 sysupdate - 2026-09-12 04:00:01 on myserver (version 2026.12.05)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+ SYSTEM PACKAGES  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 ▸ Refreshing package lists
 Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease
 ...
@@ -188,16 +190,22 @@ Download size: 3.6 MB
 ▸ Purging leftover config of 3 package(s)
 ...
 
+ SNAPS  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 ▸ Removing snap core22 revision 1033
 core22 revision 1033 removed
+
+ JOURNAL  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 ▸ Trimming the journal to 14d
 Vacuuming done, freed 1.1G of archived journals
 
+ TOOLCHAINS AND CACHES  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 ▸ yourname: rustup update
 ...
 
-Summary
+ SUMMARY  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   ✓ Refreshing package lists                  4s
   ✓ Checking what will change                 1s
   ✓ Upgrading packages                       52s

@@ -17,13 +17,18 @@ if [[ -t 1 ]]; then
     red=$(tput setaf 1)
     green=$(tput setaf 2)
     yellow=$(tput setaf 3)
+    blue=$(tput setaf 4)
+    magenta=$(tput setaf 5)
     cyan=$(tput setaf 6)
+    reverse=$(tput rev)
     nocolor=$(tput sgr0)
 else
-    bold="" dim="" red="" green="" yellow="" cyan="" nocolor=""
+    bold="" dim="" red="" green="" yellow="" blue="" magenta="" cyan="" reverse="" nocolor=""
 fi
 
 failures=0
+sections=0
+section_color=$cyan
 user_home=""
 user_bin=""
 update_packages=0
@@ -53,6 +58,18 @@ warn() {
 
 rule() {
     printf '%s%s%s\n' "$dim" "$(printf '━%.0s' {1..70})" "$nocolor"
+}
+
+# Starts a new part of the run with its title in a colored band across
+# the screen, so it is easy to see where each part begins. Each part gets
+# the next color, and the steps in it use that color too.
+section() {
+    local title=" ${1^^} " colors=("$blue" "$magenta" "$cyan")
+
+    section_color=${colors[sections % ${#colors[@]}]}
+    sections=$((sections + 1))
+    printf '\n%s%s%s%s %s%s\n' "$section_color$bold$reverse" "$title" "$nocolor" \
+        "$section_color" "$(printf '━%.0s' $(seq $((69 - ${#title}))))" "$nocolor"
 }
 
 # Turns seconds into something like 45s or 2m 13s
@@ -115,7 +132,7 @@ step() {
     local label=$1 started=$SECONDS failed=0
     shift
 
-    printf '\n%s▸ %s%s\n' "$cyan$bold" "$label" "$nocolor"
+    printf '\n%s▸%s %s%s%s\n' "$section_color$bold" "$nocolor" "$bold" "$label" "$nocolor"
 
     "$@" || failed=1
 
@@ -144,7 +161,7 @@ summary() {
         fi
     done
 
-    printf '\n%sSummary%s\n' "$bold" "$nocolor"
+    section "Summary"
     for i in "${!step_labels[@]}"; do
         mark="$green✓$nocolor"
         if ((step_failed[i])); then
@@ -1075,43 +1092,55 @@ run() {
     rule
 
     if ((update_packages)); then
+        section "System packages"
         update_system
     fi
 
     if ((update_snaps)) && have snap; then
+        section "Snaps"
         update_snaps
     fi
 
     if ((update_flatpaks)) && have flatpak; then
+        section "Flatpaks"
         update_flatpaks
     fi
 
     if ((trim_journal)) && have journalctl; then
+        section "Journal"
         step "Trimming the journal to $JOURNAL_KEEP" \
             journalctl --vacuum-time="$JOURNAL_KEEP"
     fi
 
-    if ((update_toolchains || clean_caches)) && find_user; then
-        if ((update_toolchains)); then
-            update_user_tools
-        fi
+    if ((update_toolchains || clean_caches)); then
+        section "Toolchains and caches"
 
-        if ((clean_caches)); then
-            clean_user_caches
+        if find_user; then
+            if ((update_toolchains)); then
+                update_user_tools
+            fi
+
+            if ((clean_caches)); then
+                clean_user_caches
+            fi
         fi
     fi
 
-    if ((clean_docker || check_docker_images)) && have docker && docker_running; then
-        if ((clean_docker)); then
-            prune_docker
-        fi
+    if ((clean_docker || check_docker_images)) && have docker; then
+        section "Docker"
 
-        if ((check_docker_images)); then
-            step "Looking for newer Docker images" check_images
-        fi
+        if docker_running; then
+            if ((clean_docker)); then
+                prune_docker
+            fi
 
-        if ((upgrade_docker_images)); then
-            upgrade_images
+            if ((check_docker_images)); then
+                step "Looking for newer Docker images" check_images
+            fi
+
+            if ((upgrade_docker_images)); then
+                upgrade_images
+            fi
         fi
     fi
 
