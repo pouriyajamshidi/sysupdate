@@ -1954,13 +1954,23 @@ save_file() {
     printf '%s|%s\n' "$path" "$what" >>"$undo_run/files.list"
 }
 
-# Removes this run's folder if nothing was saved in it, and keeps only
-# the last 3 runs that saved something, since the copies take space
+# Removes this run's folder if nothing was saved in it, and leaves the
+# older runs alone, since this one changed nothing. A run that changed
+# something and went fine removes the older runs, so only its own copies
+# take space. After a run with problems, the run before it is kept too,
+# but no more than that.
 finish_undo() {
-    local run
+    local run keep=2
 
-    rmdir "$undo_run" 2>/dev/null
-    saved_runs | head -n -3 | while read -r run; do
+    if rmdir "$undo_run" 2>/dev/null; then
+        return 0
+    fi
+
+    if ((failures == 0)); then
+        keep=1
+    fi
+
+    saved_runs | head -n -"$keep" | while read -r run; do
         rm -rf "$run"
     done
 }

@@ -202,7 +202,9 @@ sudo sysupdate --revert
  ?  Put back lazygit 0.66.3 in /usr/local/bin/lazygit? [y/N] y
 ```
 
-Before it replaces something, each run keeps a copy of the old one in a folder of its own under `/var/lib/sysupdate/undo`. `--revert` asks before putting back each thing, and with `--yes` it puts back all of them. What is put back is removed from the folder, and the folder once it is empty, so running `--revert` again goes one run further back. What you say no to is kept. Only the last 3 runs that changed something are kept, since the copies take space.
+Before it replaces something, each run keeps a copy of the old one in a folder of its own under `/var/lib/sysupdate/undo`. `--revert` asks before putting back each thing, and with `--yes` it puts back all of them. What is put back is removed from the folder, and the folder once it is empty, so running `--revert` again goes one run further back. What you say no to is kept.
+
+The copies take space, so only the last run's are kept: a run that changes something and goes fine removes the copies of the runs before it. After a run with problems, the run before it is kept too, since it may be the one to go back to, but no more than that. A run that changes nothing leaves them all alone.
 
 What can be put back:
 
