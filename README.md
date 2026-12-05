@@ -215,22 +215,22 @@ Vacuuming done, freed 1.1G of archived journals
    ✓  Refreshing package lists ······················ 4s
    ✓  Checking what will change ····················· 1s
    ✓  Upgrading packages ··························· 52s
-   ✓  Removing unused packages ······················ 6s
-   ✓  Cleaning the package cache ···················· 1s
+   ✓  Removing unused packages ······················ 6s  freed 412MB
+   ✓  Cleaning the package cache ···················· 1s  freed 96MB
    ✓  Purging leftover config of 3 package(s) ······· 2s
 
   Snaps
-   ✓  Removing snap core22 revision 1033 ············ 3s
+   ✓  Removing snap core22 revision 1033 ············ 3s  freed 74MB
 
   Journal
-   ✓  Trimming the journal to 14d ··················· 1s
+   ✓  Trimming the journal to 14d ··················· 1s  freed 1.1GB
 
   Toolchains
    ✓  yourname: rustup update ······················ 26s
 
  !  A reboot is required
 
- ✓ FINISHED  in 1m 36s ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ ✓ FINISHED  in 1m 36s, freed 1.7GB ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ```
 
 ## Supported Operating Systems/Distros
