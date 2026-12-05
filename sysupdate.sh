@@ -451,17 +451,30 @@ show_upgrades() {
 update_debian() {
     # If something else is installing packages, like unattended-upgrades,
     # wait up to 5 minutes for it to finish instead of failing right away
-    local apt=(apt-get -o DPkg::Lock::Timeout=300)
+    local apt=(apt-get -o DPkg::Lock::Timeout=300) changing removing
 
     export DEBIAN_FRONTEND=noninteractive
 
     step "Refreshing package lists" apt_update
     step "Checking what will change" show_upgrades
+
+    # The packages that will be upgraded or removed, from lines like
+    # "Inst name [old version] (...)" and "Remv name [old version]"
+    mapfile -t changing < <(LC_ALL=C apt-get -s full-upgrade | awk '/^Inst [^ ]+ \[|^Remv / {print $2}')
+    if ((${#changing[@]})); then
+        step "Keeping copies of ${#changing[@]} package(s) for --revert" save_debs "${changing[@]}"
+    fi
+
     # Keep our own version of a changed config file instead of asking,
     # the new one is saved next to it as .dpkg-dist
     step "Upgrading packages" "${apt[@]}" full-upgrade -y \
         -o Dpkg::Options::=--force-confdef \
         -o Dpkg::Options::=--force-confold
+
+    mapfile -t removing < <(LC_ALL=C apt-get -s autoremove --purge | awk '/^(Remv|Purg) / {print $2}')
+    if ((${#removing[@]})); then
+        step "Keeping copies of ${#removing[@]} package(s) to be removed" save_debs "${removing[@]}"
+    fi
     clean "Removing unused packages" "${apt[@]}" autoremove --purge -y
     clean "Cleaning the package cache" "${apt[@]}" autoclean -y
 
@@ -472,6 +485,47 @@ update_debian() {
     if ((${#residual[@]})); then
         clean "Purging leftover config of ${#residual[@]} package(s)" \
             "${apt[@]}" purge -y "${residual[@]}"
+    fi
+}
+
+# Keeps a copy of the installed version of each package in the run's
+# packages folder, so --revert can put it back. The copy comes from apt's
+# cache, or is downloaded, or is rebuilt from the installed files with
+# dpkg-repack. An old version often can't be downloaded anymore, since the
+# package sources only list the newest one, so dpkg-repack is installed if
+# it is missing. Which packages were only installed because others need
+# them is noted too, so --revert can mark them that way again.
+save_debs() {
+    local dir=$undo_run/packages name version arch file missing=()
+
+    mkdir -p "$dir"
+    # apt-get download runs as the _apt user, which has to write here
+    chown _apt "$dir" 2>/dev/null
+
+    if [[ ! -f $dir/auto ]]; then
+        apt-mark showauto >"$dir/auto"
+    fi
+
+    if ! have dpkg-repack; then
+        echo "Installing dpkg-repack, to rebuild the packages that can't be downloaded anymore"
+        apt-get -o DPkg::Lock::Timeout=300 install -y -qq dpkg-repack >/dev/null
+    fi
+
+    for name in "$@"; do
+        read -r version arch < <(dpkg-query -W -f '${Version} ${Architecture}\n' "$name" 2>/dev/null) || continue
+        file=${name%:*}_${version//:/%3a}_$arch.deb
+
+        if ! cp "/var/cache/apt/archives/$file" "$dir/" 2>/dev/null &&
+            ! (cd "$dir" && apt-get download -qq "${name%:*}:$arch=$version" 2>/dev/null) &&
+            ! (cd "$dir" && dpkg-repack "$name" >/dev/null 2>&1); then
+            missing+=("$name")
+        fi
+    done
+
+    echo "Kept copies of $(($# - ${#missing[@]})) package(s) in $dir ($(du -sh "$dir" | cut -f 1) in all)"
+    if ((${#missing[@]})); then
+        printf '%s\n' "${missing[@]}" >>"$dir/missing"
+        warn "Could not keep a copy of ${missing[*]}, so --revert can't put them back"
     fi
 }
 
@@ -875,7 +929,7 @@ install_release() {
     check_sum "$file" "$url" "$sums" || return 1
 
     case $file in
-    *.deb) apt-get install -y "$file" ;;
+    *.deb) save_debs "$(dpkg-deb -f "$file" Package)" && apt-get install -y "$file" ;;
     *.rpm) if have dnf; then dnf install -y "$file"; else rpm -U "$file"; fi ;;
     *) replace_tool "$dir" "$file" "$command" "$path" "$latest" ;;
     esac
@@ -1687,6 +1741,10 @@ revert() {
     section "Revert"
     echo "Putting back what the run of ${run##*/} changed"
 
+    if [[ -d $run/packages ]]; then
+        revert_debs "$run/packages"
+    fi
+
     if [[ -f $run/files.list ]]; then
         revert_files "$run"
     fi
@@ -1706,6 +1764,56 @@ revert() {
     summary
     finished "$started"
     return $((failures > 0))
+}
+
+# Shows the packages the run upgraded or removed, with the version they
+# have now and the one they go back to, and asks before putting them back.
+# They are put back all at once, so packages that need each other's exact
+# version, like nginx and nginx-common, go back together.
+revert_debs() {
+    local dir=$1 debs deb name version
+
+    debs=("$dir"/*.deb)
+    if [[ ! -f ${debs[0]} ]]; then
+        rm -rf "$dir"
+        return 0
+    fi
+
+    echo
+    for deb in "${debs[@]}"; do
+        dpkg-deb -f "$deb" Package Version | cut -d ' ' -f 2 | paste -sd ' '
+    done | while read -r name version; do
+        echo "$name $(dpkg-query -W -f '${Version}' "$name" 2>/dev/null || echo "(removed)") $version"
+    done | awk '{w = length($1) > w ? length($1) : w; n[NR] = $1; a[NR] = $2; b[NR] = $3}
+        END {for (i = 1; i <= NR; i++) printf "  %-*s  %s → %s\n", w, n[i], a[i], b[i]}'
+
+    if [[ -f $dir/missing ]]; then
+        warn "No copy was kept of $(paste -sd ' ' "$dir/missing"), so they can't be put back"
+    fi
+
+    ask "Put back these ${#debs[@]} package(s)?" || return 0
+    if step "Putting back ${#debs[@]} package(s)" put_back_debs "$dir" "${debs[@]}"; then
+        rm -rf "$dir"
+    fi
+}
+
+# Installs the kept packages. apt marks what it is asked to install as
+# installed by hand, so the ones that were only there because others need
+# them are marked that way again, and autoremove can still remove them.
+put_back_debs() {
+    local dir=$1 auto
+
+    apt-get -o DPkg::Lock::Timeout=300 install -y --allow-downgrades \
+        -o Dpkg::Options::=--force-confdef \
+        -o Dpkg::Options::=--force-confold "${@:2}" || return 1
+
+    mapfile -t auto < <(for deb in "${@:2}"; do dpkg-deb -f "$deb" Package; done | grep -Fx -f "$dir/auto")
+    if ((${#auto[@]})); then
+        apt-mark auto "${auto[@]}" >/dev/null
+    fi
+
+    echo
+    echo "The next run upgrades them again. To keep one where it is: apt-mark hold NAME"
 }
 
 # Asks before putting back each file the run replaced. The ones left are

@@ -194,6 +194,11 @@ sudo sysupdate --revert
 ```
 
 ```text
+  nginx                   1.24.0-2ubuntu7.21 → 1.24.0-2ubuntu7
+  nginx-common            1.24.0-2ubuntu7.21 → 1.24.0-2ubuntu7
+
+ ?  Put back these 2 package(s)? [y/N] y
+
  ?  Put back lazygit 0.66.3 in /usr/local/bin/lazygit? [y/N] y
 ```
 
@@ -201,7 +206,8 @@ Before it replaces something, each run keeps a copy of the old one in a folder o
 
 What can be put back:
 
-- GitHub tools that were unpacked and put in place of the old program
+- System packages on Debian and Ubuntu that were upgraded or removed. Before the upgrade, a copy of each one is kept: from apt's cache if it is there, or downloaded, or rebuilt from the installed files with `dpkg-repack`. The package sources usually only list the newest version, so the old one often can't be downloaded anymore, which is why `dpkg-repack` is installed when it is missing. They are all put back at once, so packages that need each other's exact version, like `nginx` and `nginx-common`, go back together. Packages that were newly installed, like a new kernel, are left as they are. The next run upgrades them again, so to keep a package where it is, use `apt-mark hold`.
+- GitHub tools, both the ones that were unpacked and put in place of the old program, and the ones that came from a `.deb`
 - sysupdate itself, after `--self`
 - Docker Compose services, after `--upgrade-images`: the compose files are put back, and the services are recreated with the exact image they ran before, even when the newer one came under the same tag, like `latest`. The old image is kept with a `sysupdate-undo` tag until its run is no longer kept, so the cleanup does not remove it. Putting back an image does not undo changes the new version made to the data it keeps, like a database moving its files to a new format.
 
