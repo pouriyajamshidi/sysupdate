@@ -145,16 +145,18 @@ sudo sysupdate --images
 ```
 
 ```text
-curlimages/curl:8.22.0    8.22.0 → 8.23.0
-grafana/grafana:12.1.0    12.1.0 → 12.3.2 (13.0.1 also out)
+curlimages/curl:8.22.0     8.22.0 → 8.23.0
+grafana/grafana:12.1.0     12.1.0 → 12.3.2 (13.0.1 also out)
     grafana (running) /opt/monitoring/compose.yml
-golang:1.27.4             up to date
-debian:bookworm-slim      newer image out under the same tag
+golang:1.27.4              up to date
+debian:bookworm-slim       newer image out under the same tag
     builder (exited, uses an older copy: recreate it)
-myapp:latest              could not check
+myapp:latest               could not check
+redis@sha256:4c1a3e5d9f07  pinned by digest, not checked
+    cache (running) /opt/app/compose.yml
 ```
 
-The registry comes from the image name, so Docker Hub, `ghcr.io`, `quay.io`, `lscr.io`, `gcr.io`, `registry.k8s.io` and any other registry that lets anyone read public images all work. A tag is only compared with tags of the same shape, so `1.27.4-alpine3.24` is never told to move to a Debian based tag. Only the version a tag starts with counts as newer: `nvidia/cuda:12.4.1-runtime-ubuntu22.04` moves to a newer CUDA and keeps `ubuntu22.04` when that tag is out, and the same CUDA on a newer Ubuntu is not an upgrade. An Ubuntu LTS image, like `ubuntu:24.04`, is only compared with other LTS releases, so it is never told to move to `24.10`. When a new major version is out, you see both the newest in your current major and the newest overall. Tags that are not a version, like `latest`, `bookworm-slim` or `3-slim`, are checked by comparing your image with the one the registry has under that tag. The same is done for a version tag that is already the newest in its major version, which catches rebuilds of that version, like the security fixes `ubuntu:24.04` gets, even when a new major version is out. Images you built yourself, or that need a password to read, show as "could not check".
+The registry comes from the image name, so Docker Hub, `ghcr.io`, `quay.io`, `lscr.io`, `gcr.io`, `registry.k8s.io` and any other registry that lets anyone read public images all work. A tag is only compared with tags of the same shape, so `1.27.4-alpine3.24` is never told to move to a Debian based tag. Only the version a tag starts with counts as newer: `nvidia/cuda:12.4.1-runtime-ubuntu22.04` moves to a newer CUDA and keeps `ubuntu22.04` when that tag is out, and the same CUDA on a newer Ubuntu is not an upgrade. An Ubuntu LTS image, like `ubuntu:24.04`, is only compared with other LTS releases, so it is never told to move to `24.10`. When a new major version is out, you see both the newest in your current major and the newest overall. Tags that are not a version, like `latest`, `bookworm-slim` or `3-slim`, are checked by comparing your image with the one the registry has under that tag. The same is done for a version tag that is already the newest in its major version, which catches rebuilds of that version, like the security fixes `ubuntu:24.04` gets, even when a new major version is out. Images you built yourself, or that need a password to read, show as "could not check". Containers pinned to an image by its digest, like `redis@sha256:...`, are listed at the end but not checked: a digest names one exact image, so there is never a newer one under it.
 
 Under each image you see the containers made from it and, for those started by Docker Compose, the compose file they came from, so you know where to bump the version. A container that still runs an older copy of its image, from before your last pull, is pointed out so you can recreate it. Nothing is pulled or restarted.
 

@@ -1294,10 +1294,12 @@ list_containers() {
 # Prints the containers made from the image and the compose file each came
 # from, so you know where to bump the version. A container still running
 # an older copy of the image, from before the last pull, is pointed out.
+# A name pinned by digest, like nginx:1.27@sha256:..., may not be known to
+# docker image inspect, and needs no such note anyway.
 image_containers() {
     local name=$1 id ref image_id container state compose note
 
-    id=$(docker image inspect --format '{{.Id}}' "$name")
+    id=$(docker image inspect --format '{{.Id}}' "$name" 2>/dev/null)
 
     while IFS='|' read -r ref image_id container state compose _; do
         if [[ $ref != "$name" ]]; then
@@ -1305,7 +1307,7 @@ image_containers() {
         fi
 
         note=""
-        if [[ $image_id != "$id" ]]; then
+        if [[ -n $id && $image_id != "$id" ]]; then
             note=", uses an older copy: recreate it"
         fi
         printf '    %s (%s%s)%s\n' "$container" "$state" "$note" "${compose:+ $dim$compose$nocolor}"
@@ -1319,7 +1321,7 @@ image_containers() {
 # Up to 8 images are checked at the same time, each writing its answer to
 # its own file, so the list still comes out in order.
 check_images() {
-    local images i width=0 results message action major color
+    local images i width=0 results message action major color pinned ref
 
     mapfile -t images < <(docker images --format '{{.Repository}}:{{.Tag}}' |
         grep -v '<none>' | sort -u)
@@ -1340,6 +1342,17 @@ check_images() {
 
     docker_containers=$(list_containers)
 
+    # Containers pinned to an image by its digest, like nginx@sha256:...,
+    # are shown but not checked: a digest names one exact image, so there
+    # is no newer one to find. Only the first 12 of the 64 characters of
+    # the digest are shown, like docker does with image IDs.
+    mapfile -t pinned < <(cut -d '|' -f 1 <<<"$docker_containers" | grep '@sha256:' | sort -u)
+    for ref in "${pinned[@]}"; do
+        if ((${#ref} - 52 > width)); then
+            width=$((${#ref} - 52))
+        fi
+    done
+
     # Each answer is a line to show, then what an upgrade in the same major
     # would do and the new major, if any, which upgrade_images picks up later
     for i in "${!images[@]}"; do
@@ -1358,6 +1371,11 @@ check_images() {
         if [[ -n $action || -n $major ]]; then
             image_upgrades+=("${images[i]}|$action|$major")
         fi
+    done
+
+    for ref in "${pinned[@]}"; do
+        printf '%-*s  %s%s%s\n' "$width" "${ref:0:${#ref}-52}" "$dim" "pinned by digest, not checked" "$nocolor"
+        image_containers "$ref"
     done
 
     rm -rf "$results"
