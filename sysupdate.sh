@@ -1428,11 +1428,11 @@ mark_change() {
 }
 
 # Puts the new tag on the image in the compose files, saving a copy of
-# each file it changes in the backups folder. Files are written in place,
-# so they keep their owner and permissions. Fails if the image is not
-# written out in any of them, like when its tag comes from an .env file.
+# each file it changes in the backups folder, named after its place in
+# the list of files, with the .env file last. Fails if the tag is not
+# written out in any of them, or set by a variable it can change.
 set_image_tag() {
-    local name=$1 tag=$2 backups=$3 files=("${@:4}") escaped pattern i found=1
+    local name=$1 tag=$2 backups=$3 env=$4 files=("${@:5}") escaped pattern i found=1
 
     # The image may be written with docker.io/ or docker.io/library/ in front
     escaped=${name//./\\.}
@@ -1440,13 +1440,59 @@ set_image_tag() {
 
     for i in "${!files[@]}"; do
         if grep -qE "$pattern" "${files[i]}"; then
-            cp "${files[i]}" "$backups/$i"
-            sed -E "s,$pattern,\\1\\2${name%:*}:$tag\\5,g" "$backups/$i" >"${files[i]}"
+            edit_file "$backups/$i" "${files[i]}" "s,$pattern,\\1\\2${name%:*}:$tag\\5,g"
+            found=0
+        fi
+    done
+
+    if ((found == 0)); then
+        return 0
+    fi
+    set_tag_variable "$@"
+}
+
+# For a tag that comes from a variable, like netbox:${VERSION}, changes
+# the variable: in the project's .env file if it is set there, or else its
+# default in the compose file, like ${VERSION-v4.1-3.0.2}. Fails if it is
+# set to another tag, or only in your shell, which we can't see.
+set_tag_variable() {
+    local name=$1 tag=$2 backups=$3 env=$4 files=("${@:5}") old escaped var i found=1
+
+    escaped=${name%:*}
+    escaped=${escaped//./\\.}
+    var=$(cat "${files[@]}" |
+        grep -oE "(^|[[:space:]\"'])(docker\\.io/)?(library/)?$escaped:\\\$\\{?[A-Za-z_][A-Za-z0-9_]*" | head -n 1)
+    var=${var##*[\{\$]}
+    if [[ -z $var ]]; then
+        return 1
+    fi
+
+    old=${name##*:}
+    old=${old//./\\.}
+
+    if [[ -f $env ]] && grep -qE "^$var=" "$env"; then
+        grep -qE "^$var=[\"']?$old([\"'[:space:]]|\$)" "$env" || return 1
+        edit_file "$backups/${#files[@]}" "$env" "s,^($var=[\"']?)$old([\"'[:space:]]|\$),\\1$tag\\2,"
+        return 0
+    fi
+
+    for i in "${!files[@]}"; do
+        if grep -qE "\\\$\\{$var:?-$old\\}" "${files[i]}"; then
+            edit_file "$backups/$i" "${files[i]}" "s,(\\\$\\{$var:?-)$old\\},\\1$tag},g"
             found=0
         fi
     done
 
     return $found
+}
+
+# Runs a sed expression on a file, after copying it to the backup. The
+# file is written in place, so it keeps its owner and permissions.
+edit_file() {
+    local backup=$1 file=$2 expression=$3
+
+    cp "$file" "$backup"
+    sed -E "$expression" "$backup" >"$file"
 }
 
 restore_files() {
@@ -1498,10 +1544,10 @@ choose_upgrade() {
 
 # Upgrades the services of one compose project that use the image. Compose
 # labels each container with its project, files and folder, so we can run
-# the same compose command you would. For a new tag, the compose files are
-# changed first, and put back if the upgrade fails.
+# the same compose command you would. For a new tag, the compose files, or
+# the .env file, are changed first, and put back if the upgrade fails.
 #
-# The old compose files are kept in a folder of the run's docker folder,
+# The old files are kept in a folder of the run's docker folder,
 # with the digest of the old image, so --revert can put them back and pull
 # the exact image the services ran before. The image itself is not kept.
 upgrade_project() {
@@ -1528,7 +1574,7 @@ upgrade_project() {
     mkdir -p "$undo_run/docker"
     backups=$(mktemp -d "$undo_run/docker/XXXXXX")
 
-    if [[ -n $tag ]] && ! set_image_tag "$name" "$tag" "$backups" "${files[@]}"; then
+    if [[ -n $tag ]] && ! set_image_tag "$name" "$tag" "$backups" "$workdir/.env" "${files[@]}"; then
         warn "Could not find $name in ${files[*]}, change it by hand"
         rm -rf "$backups"
         return 0
@@ -1550,7 +1596,7 @@ upgrade_project() {
     fi
 
     if [[ -n $tag ]]; then
-        restore_files "$backups" "${files[@]}"
+        restore_files "$backups" "${files[@]}" "$workdir/.env"
         step "Going back to $name for ${services[*]} in $project" \
             "${compose[@]}" up -d "${services[@]}"
     fi
@@ -1939,7 +1985,7 @@ put_back() {
 }
 
 # Asks before putting back the image a compose project was upgraded from:
-# its compose files go back, the old image is pulled by its digest and
+# its compose and .env files go back, the old image is pulled by its digest and
 # given its name again, and the services are recreated with it
 revert_compose() {
     local dir=$1 name project workdir files services digest file compose
@@ -1954,7 +2000,7 @@ revert_compose() {
         compose+=(-f "$file")
     done
 
-    restore_files "$dir" "${files[@]}"
+    restore_files "$dir" "${files[@]}" "$workdir/.env"
     # shellcheck disable=SC2086 # services is a list of names
     if step "Putting back $name for $services in $project" \
         put_back_image "$digest" "$name" "${compose[@]}" up -d $services; then
