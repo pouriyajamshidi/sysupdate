@@ -1575,7 +1575,7 @@ upgrade_unused_image() {
 # upgraded on their own. It asks before each one, so with no one to ask,
 # like when run from cron, it does nothing unless --yes is given.
 upgrade_images() {
-    local upgrade name action major projects project skipped container
+    local upgrade name action major projects project skipped container id
 
     if ((${#image_upgrades[@]} == 0)); then
         return 0
@@ -1601,7 +1601,17 @@ upgrade_images() {
             upgrade_project "$name" "$action" "$major" "$project"
         done
 
-        if ((${#skipped[@]} + ${#projects[@]} == 0)); then
+        if ((${#skipped[@]} + ${#projects[@]} > 0)); then
+            continue
+        fi
+
+        # A container can use the image under another name, like when its
+        # compose file pins it by digest, so check its ID too
+        id=$(docker image inspect --format '{{.Id}}' "$name")
+        container=$(awk -F '|' -v id="$id" '$2 == id {print $3}' <<<"$docker_containers" | head -n 1)
+        if [[ -n $container ]]; then
+            echo "Skipping $name: $container uses it under another name, like its digest"
+        else
             upgrade_unused_image "$name" "$action" "$major"
         fi
     done
