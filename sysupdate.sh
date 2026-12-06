@@ -1182,15 +1182,25 @@ version_tag() {
 # Only the version a tag starts with counts. So for CUDA's
 # 12.4.1-runtime-ubuntu22.04, a newer CUDA is an upgrade, but the same
 # CUDA on a newer Ubuntu is not.
+#
+# Some tags hold a second version, like netbox's v4.1-3.0.2: netbox 4.1
+# in version 3.0.2 of its image. A new major in either one can need manual
+# steps, so the same major means the same first number in both.
 newer_tags() {
-    local tag=$1 tags version rest versions major same newest
+    local tag=$1 tags version rest versions major same_tags same newest
 
     tags=$(printf '%s\n' "$tag" "$2" | sort -uV)
     version=$(tag_version <<<"$tag")
     rest=${tag#"$version"}
     versions=$(tag_version <<<"$tags" | sort -uV)
     major=$(grep -oE '[0-9]+' <<<"$version" | head -n 1)
-    same=$(version_tag "$(grep -E "^v?$major\." <<<"$versions" | tail -n 1)" "$rest" "$tags")
+
+    same_tags=$tags
+    if [[ $rest =~ ^-v?([0-9]+)\. ]]; then
+        same_tags=$(grep -E "^v?[0-9.]+-v?${BASH_REMATCH[1]}\." <<<"$tags")
+    fi
+    same=$(version_tag "$(tag_version <<<"$same_tags" | sort -uV |
+        grep -E "^v?$major\." | tail -n 1)" "$rest" "$same_tags")
     newest=$(version_tag "$(tail -n 1 <<<"$versions")" "$rest" "$tags")
 
     if [[ $same != "$tag" && $newest != "$same" ]]; then
