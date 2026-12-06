@@ -1313,8 +1313,8 @@ image_containers() {
 }
 
 # Shows which images on this machine have a newer version out, and which
-# containers use them. Nothing is pulled: the containers may come from
-# compose files anywhere on the disk, so updating them is left to you.
+# containers use them. Nothing is pulled here: it only notes the upgrades
+# it found, for upgrade_images to offer with --upgrade-images.
 #
 # Up to 8 images are checked at the same time, each writing its answer to
 # its own file, so the list still comes out in order.
