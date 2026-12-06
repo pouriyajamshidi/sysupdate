@@ -1263,6 +1263,12 @@ check_image() {
         note=${message#up to date}
     fi
 
+    # Tags like grafana/loki's main-9e3d262 are a build of a branch at one
+    # commit, not a release, so no version tag holds the same image
+    if [[ $image_tag =~ ^(main|master|dev|develop)-[0-9a-f]{7,40}(-|$) ]]; then
+        note=" (development build, not a release)"
+    fi
+
     remote=$(registry_digest "$token")
 
     if [[ -z $remote ]]; then
