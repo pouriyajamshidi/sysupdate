@@ -1184,24 +1184,26 @@ version_tag() {
 # CUDA on a newer Ubuntu is not.
 #
 # Some tags hold a second version, like netbox's v4.1-3.0.2: netbox 4.1
-# in version 3.0.2 of its image. A new major in either one can need manual
-# steps, so the same major means the same first number in both.
+# in version 3.0.2 of its image. Both versions count there, so a fix of
+# the image alone, like v4.5-3.4.0 to v4.5-3.4.2, is an upgrade too. A new
+# major in either one can need manual steps, so the same major means the
+# same first number in both.
 newer_tags() {
-    local tag=$1 tags version rest versions major same_tags same newest
+    local tag=$1 tags version rest versions major same newest
 
     tags=$(printf '%s\n' "$tag" "$2" | sort -uV)
     version=$(tag_version <<<"$tag")
     rest=${tag#"$version"}
-    versions=$(tag_version <<<"$tags" | sort -uV)
     major=$(grep -oE '[0-9]+' <<<"$version" | head -n 1)
 
-    same_tags=$tags
     if [[ $rest =~ ^-v?([0-9]+)\. ]]; then
-        same_tags=$(grep -E "^v?[0-9.]+-v?${BASH_REMATCH[1]}\." <<<"$tags")
+        same=$(grep -E "^v?$major\.[0-9.]*-v?${BASH_REMATCH[1]}\." <<<"$tags" | tail -n 1)
+        newest=$(tail -n 1 <<<"$tags")
+    else
+        versions=$(tag_version <<<"$tags" | sort -uV)
+        same=$(version_tag "$(grep -E "^v?$major\." <<<"$versions" | tail -n 1)" "$rest" "$tags")
+        newest=$(version_tag "$(tail -n 1 <<<"$versions")" "$rest" "$tags")
     fi
-    same=$(version_tag "$(tag_version <<<"$same_tags" | sort -uV |
-        grep -E "^v?$major\." | tail -n 1)" "$rest" "$same_tags")
-    newest=$(version_tag "$(tail -n 1 <<<"$versions")" "$rest" "$tags")
 
     if [[ $same != "$tag" && $newest != "$same" ]]; then
         printf '%s\n' "$tag → $same ($newest also out)" "tag $same" "$newest"
