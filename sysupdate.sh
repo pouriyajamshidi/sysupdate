@@ -517,12 +517,29 @@ remove_unused() {
     clean "$label" apt-get -o DPkg::Lock::Timeout=300 autoremove --purge -y
 }
 
+# Finishes an install that was cut short. dpkg sets up what it had
+# unpacked, then apt installs again what dpkg was in the middle of
+# unpacking. Changed config files are kept, like in the upgrade.
+finish_cut_install() {
+    dpkg --configure -a --force-confdef --force-confold
+    apt-get install -f -y -o Dpkg::Options::=--force-confdef \
+        -o Dpkg::Options::=--force-confold
+}
+
 update_debian() {
     # If something else is installing packages, like unattended-upgrades,
     # wait up to 5 minutes for it to finish instead of failing right away
     local apt=(apt-get -o DPkg::Lock::Timeout=300) plan changing
 
     export DEBIAN_FRONTEND=noninteractive
+
+    # An install that was cut short, like by a power cut, leaves dpkg
+    # halfway, and apt refuses to do anything until that is finished.
+    # Not while apt or dpkg runs, since that leaves the same files.
+    if compgen -G '/var/lib/dpkg/updates/*' >/dev/null &&
+        ! grep -qsxE 'dpkg|apt|apt-get|unattended-upgr' /proc/[0-9]*/comm; then
+        step "Finishing an install that was cut short" finish_cut_install
+    fi
 
     step "Refreshing package lists" apt_update
     step "Checking what will change" show_upgrades

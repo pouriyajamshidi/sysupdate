@@ -230,7 +230,7 @@ What can be put back:
 | Your user | `rustup`, `choosenim`, `nimble`, `v`, `pyenv`, `uv` | Go build cache, unused uv cache, pip cache |
 | Docker | - | stopped containers, dangling images, unused networks, build cache, anonymous volumes |
 
-On Debian, before upgrading, it shows a table of the packages that will change, with their old and new versions and download size, much like `nala` does.
+On Debian, before upgrading, it shows a table of the packages that will change, with their old and new versions and download size, much like `nala` does. If an earlier install was cut short, like by a power cut, apt refuses to do anything with "dpkg was interrupted". sysupdate then first runs `dpkg --configure -a` and `apt-get install -f` to finish it.
 
 If a reboot is required afterwards, it says so and asks when to reboot. You can answer the way you would with `at`: `now`, `18:30`, `+30` (minutes), `+2 hours` or `tomorrow 04:00`. A time of day that has passed today means tomorrow. Press Enter to skip it. The reboot is scheduled with `shutdown`, so `shutdown -c` cancels it. With `--reboot WHEN` it does not ask and reboots at that time, which is how to let a `cron` run reboot. Without it, with `--yes` or from `cron`, it does not ask and does not reboot. If DKMS is installed, it also checks that every DKMS module (such as the NVIDIA driver) is built for the newest kernel, so you find out before rebooting instead of after.
 
