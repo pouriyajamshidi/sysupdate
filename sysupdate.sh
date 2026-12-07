@@ -134,6 +134,17 @@ duration() {
     fi
 }
 
+# Succeeds if the first version is newer than the second, like 1.10.0
+# over 1.9.2
+version_newer() {
+    [[ $1 != "$2" && $(printf '%s\n' "$1" "$2" | sort -V | tail -n 1) == "$1" ]]
+}
+
+# Succeeds if both versions start with the same number, like 1.2 and 1.9
+same_major() {
+    [[ ${1%%.*} == "${2%%.*}" ]]
+}
+
 # Asks a yes or no question. With --yes the answer is always yes. With no
 # terminal to ask, like when run from cron, the answer is no.
 ask() {
@@ -840,11 +851,11 @@ check_github_tool() {
 
         if [[ -z $latest ]]; then
             message="could not check: no release found for $repo"
-        elif [[ $(printf '%s\n' "$latest" "$version" | sort -V | tail -n 1) == "$version" ]]; then
+        elif ! version_newer "$latest" "$version"; then
             message="up to date ($version)"
         else
             message="$version → $latest"
-            if [[ ${version%%.*} != "${latest%%.*}" ]]; then
+            if ! same_major "$version" "$latest"; then
                 message+=", a new major version"
             fi
 
@@ -1016,7 +1027,7 @@ upgrade_github_tools() {
     for upgrade in "${github_upgrades[@]}"; do
         IFS='|' read -r command path version latest url sums <<<"$upgrade"
 
-        if [[ ${version%%.*} == "${latest%%.*}" ]]; then
+        if same_major "$version" "$latest"; then
             ask "Upgrade $command from $version to $latest?" || continue
         elif ((assume_yes)); then
             echo
@@ -1914,7 +1925,7 @@ update_self() {
     elif [[ -z $remote ]]; then
         warn "What $SELF_URL sent is not sysupdate"
         failures=$((failures + 1))
-    elif [[ $(printf '%s\n' "$remote" "$VERSION" | sort -V | tail -n 1) != "$remote" ]]; then
+    elif version_newer "$VERSION" "$remote"; then
         echo "This copy ($VERSION) is newer than the one on GitHub ($remote), so it is kept"
     elif ask "Replace sysupdate $VERSION with the newer one on GitHub ($remote)?"; then
         step "Upgrading sysupdate to $remote" replace_self "$new" "$path"
