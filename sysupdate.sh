@@ -498,7 +498,7 @@ update_debian() {
 # it is missing. Which packages were only installed because others need
 # them is noted too, so --revert can mark them that way again.
 save_debs() {
-    local dir=$undo_run/packages name version arch file count=0 missing=()
+    local dir=$undo_run/packages name version arch file count=0 out missing=()
 
     mkdir -p "$dir"
     # apt-get download runs as the _apt user, which has to write here
@@ -510,7 +510,11 @@ save_debs() {
 
     if ! have dpkg-repack; then
         echo "Installing dpkg-repack, to rebuild the packages that can't be downloaded anymore"
-        apt-get -o DPkg::Lock::Timeout=300 install -y -qq dpkg-repack >/dev/null
+        # apt's notes, like debconf's about apt-utils, are only shown
+        # if the install fails
+        if ! out=$(apt-get -o DPkg::Lock::Timeout=300 install -y -qq dpkg-repack 2>&1); then
+            echo "$out"
+        fi
     fi
 
     for name in "$@"; do
