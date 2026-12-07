@@ -400,12 +400,15 @@ apt_get() {
 # Shows what the upgrade will do before it starts, like nala: a table of
 # the packages with their old and new versions and download size. apt
 # lists them in a dry run, and --print-uris gives the size of each file
-# it still has to download. The dry run is kept in plan, so update_debian
-# can use it again instead of asking apt a second time.
+# it still has to download. The dry run is put in the variable named
+# first, so update_debian can use it again instead of asking apt a second
+# time. It is left empty if apt can't do the dry run.
 show_upgrades() {
-    local files
+    local -n dry_run=$1
+    local out files
 
-    plan=$(LC_ALL=C apt-get -s full-upgrade) || return 1
+    out=$(LC_ALL=C apt-get -s full-upgrade) || return 1
+    dry_run=$out
     files=$(apt-get --print-uris -qq full-upgrade) || return 1
 
     awk -v bold="$bold" -v dim="$dim" -v green="$green" -v reset="$nocolor" '
@@ -498,7 +501,7 @@ show_upgrades() {
         if (kept_count) printf "%sKept back %d package(s):%s%s\n\n", bold, kept_count, reset, kept
         printf "%sDownload size:%s %s\n", bold, reset, total ? human(total) : "nothing, all in the cache"
     }
-    ' <(printf '%s\n' "$files") <(printf '%s\n' "$plan")
+    ' <(printf '%s\n' "$files") <(printf '%s\n' "$dry_run")
 }
 
 # A small /boot can fill up while a new kernel is installed: its initramfs
@@ -570,7 +573,10 @@ update_debian() {
     fi
 
     step "Refreshing package lists" apt_update
-    step "Checking what will change" show_upgrades
+    step "Checking what will change" show_upgrades plan
+    if [[ -z $plan ]]; then
+        warn "apt could not plan the upgrade, so no copies are kept for --revert"
+    fi
     check_boot_space "$plan"
 
     # The packages that will be upgraded or removed, from lines like
