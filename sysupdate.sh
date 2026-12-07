@@ -2454,7 +2454,7 @@ main() {
     # Only one run at a time, so a cron run and one by hand don't clash
     exec 9>/run/sysupdate.lock
     if ! flock -n 9; then
-        echo "sysupdate is already running" >&2
+        echo "sysupdate is already running, follow it with: tail -f $LOG_FILE" >&2
         exit 1
     fi
 
