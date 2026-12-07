@@ -29,8 +29,10 @@ if [[ -t 1 ]]; then
     cyan=$(tput setaf 6)
     reverse=$(tput rev)
     nocolor=$(tput sgr0)
+    on_terminal=1
 else
     bold="" dim="" red="" green="" yellow="" blue="" magenta="" cyan="" reverse="" nocolor=""
+    on_terminal=0
 fi
 
 failures=0
@@ -496,7 +498,7 @@ update_debian() {
 # it is missing. Which packages were only installed because others need
 # them is noted too, so --revert can mark them that way again.
 save_debs() {
-    local dir=$undo_run/packages name version arch file missing=()
+    local dir=$undo_run/packages name version arch file count=0 missing=()
 
     mkdir -p "$dir"
     # apt-get download runs as the _apt user, which has to write here
@@ -512,6 +514,8 @@ save_debs() {
     fi
 
     for name in "$@"; do
+        count=$((count + 1))
+        progress "$count" "$#" "$name"
         read -r version arch < <(dpkg-query -W -f '${Version} ${Architecture}\n' "$name" 2>/dev/null) || continue
         file=${name%:*}_${version//:/%3a}_$arch.deb
 
@@ -521,12 +525,28 @@ save_debs() {
             missing+=("$name")
         fi
     done
+    progress "$#" "$#" ""
+    ((on_terminal)) && echo
 
     echo "Kept copies of $(($# - ${#missing[@]})) package(s) in $dir ($(du -sh "$dir" | cut -f 1) in all)"
     if ((${#missing[@]})); then
         printf '%s\n' "${missing[@]}" >>"$dir/missing"
         warn "Could not keep a copy of ${missing[*]}, so --revert can't put them back"
     fi
+}
+
+# Shows how far a long loop has come, on one line that is drawn again in
+# place each time, like "[██████░░░░░░░░░░░░░░]  42/168 nginx-common".
+# Only on a terminal. The log keeps only the last drawing of the line.
+progress() {
+    local done=$1 total=$2 name=$3 width=20 full empty
+    ((on_terminal)) || return 0
+
+    printf -v full '%*s' $((done * width / total)) ''
+    printf -v empty '%*s' $((width - ${#full})) ''
+    # The name is cut or padded to the same length, so a short name
+    # covers all of a long one drawn before it
+    printf '\r[%s%s] %*d/%d %-40.40s' "${full// /█}" "${empty// /░}" ${#total} "$done" "$total" "$name"
 }
 
 # dnf and yum keep a history of what they change, and can undo each
@@ -2372,7 +2392,7 @@ main() {
         else
             run
         fi
-    } 2>&1 | tee >(sed -u 's/\x1b\[[0-9;]*m//g; s/\x1b(B//g' >>"$LOG_FILE")
+    } 2>&1 | tee >(sed -u 's/.*\r//; s/\x1b\[[0-9;]*m//g; s/\x1b(B//g' >>"$LOG_FILE")
     exit "${PIPESTATUS[0]}"
 }
 
