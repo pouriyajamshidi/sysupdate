@@ -350,9 +350,10 @@ apt_update() {
 # Shows what the upgrade will do before it starts, like nala: a table of
 # the packages with their old and new versions and download size. apt
 # lists them in a dry run, and --print-uris gives the size of each file
-# it still has to download.
+# it still has to download. The dry run is kept in plan, so update_debian
+# can use it again instead of asking apt a second time.
 show_upgrades() {
-    local plan files
+    local files
 
     plan=$(LC_ALL=C apt-get -s full-upgrade) || return 1
     files=$(apt-get --print-uris -qq full-upgrade) || return 1
@@ -455,11 +456,12 @@ show_upgrades() {
 # "cpio: write error: No space left on device". Warn before upgrading if
 # the space left is less than two of the biggest initramfs, one for the
 # new initramfs and about as much again for the new kernel and its files.
+# It is given the dry run of the upgrade, to see if a new kernel comes.
 check_boot_space() {
-    local avail biggest
+    local plan=$1 avail biggest
 
     mountpoint -q /boot 2>/dev/null || return 0
-    LC_ALL=C apt-get -s full-upgrade | grep -Eq '^Inst linux-image-' || return 0
+    grep -Eq '^Inst linux-image-' <<<"$plan" || return 0
 
     avail=$(df --output=avail -B1 /boot | awk 'NR == 2 {print $1}')
     biggest=$(stat -c %s /boot/initrd.img-* 2>/dev/null | sort -n | tail -1)
@@ -473,17 +475,17 @@ check_boot_space() {
 update_debian() {
     # If something else is installing packages, like unattended-upgrades,
     # wait up to 5 minutes for it to finish instead of failing right away
-    local apt=(apt-get -o DPkg::Lock::Timeout=300) changing removing
+    local apt=(apt-get -o DPkg::Lock::Timeout=300) plan changing removing
 
     export DEBIAN_FRONTEND=noninteractive
 
     step "Refreshing package lists" apt_update
     step "Checking what will change" show_upgrades
-    check_boot_space
+    check_boot_space "$plan"
 
     # The packages that will be upgraded or removed, from lines like
     # "Inst name [old version] (...)" and "Remv name [old version]"
-    mapfile -t changing < <(LC_ALL=C apt-get -s full-upgrade | awk '/^Inst [^ ]+ \[|^Remv / {print $2}')
+    mapfile -t changing < <(awk '/^Inst [^ ]+ \[|^Remv / {print $2}' <<<"$plan")
     if ((${#changing[@]})); then
         step "Keeping copies of ${#changing[@]} package(s) for --revert" save_debs "${changing[@]}"
     fi
