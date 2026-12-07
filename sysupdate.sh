@@ -582,8 +582,6 @@ save_debs() {
     local dir=$undo_run/packages name version arch file count=0 out missing=()
 
     mkdir -p "$dir"
-    # apt-get download runs as the _apt user, which has to write here
-    chown _apt "$dir" 2>/dev/null
 
     if [[ ! -f $dir/auto ]]; then
         apt-mark showauto >"$dir/auto"
