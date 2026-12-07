@@ -559,7 +559,7 @@ finish_cut_install() {
 }
 
 update_debian() {
-    local plan changing residual
+    local plan="" changing residual
 
     # An install that was cut short, like by a power cut, leaves dpkg
     # halfway, and apt refuses to do anything until that is finished.
