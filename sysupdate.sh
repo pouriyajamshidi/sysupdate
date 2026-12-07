@@ -24,6 +24,14 @@ else
     on_terminal=0
 fi
 
+# Lines across the screen are 70 wide, or as wide as the terminal if it
+# is narrower, so they don't wrap
+columns=80
+if ((on_terminal)); then
+    columns=$(tput cols 2>/dev/null || echo 80)
+fi
+line_width=$((columns < 70 ? columns : 70))
+
 # Colors are only used on a terminal, and not when NO_COLOR is set, see
 # https://no-color.org
 if ((on_terminal)) && [[ -z ${NO_COLOR:-} ]]; then
@@ -85,7 +93,7 @@ warn() {
 }
 
 rule() {
-    printf '%s%s%s\n' "$blue" "$(printf '━%.0s' {1..70})" "$nocolor"
+    printf '%s%s%s\n' "$blue" "$(printf '━%.0s' $(seq "$line_width"))" "$nocolor"
 }
 
 # Starts a new part of the run with its title in a colored band, so it is
@@ -109,7 +117,7 @@ band() {
 
     printf '%s%s%s%s%s%s %s%s\n' "$color$bold$reverse" "$text" "$nocolor" \
         "$color$bold" "$rest" "$nocolor$color" \
-        "$(printf '━%.0s' $(seq $((69 - ${#text} - ${#rest}))))" "$nocolor"
+        "$(printf '━%.0s' $(seq $((line_width - 1 - ${#text} - ${#rest}))))" "$nocolor"
 }
 
 # Turns bytes into something like 512B, 4.0KB or 1.2GB
@@ -597,14 +605,20 @@ save_debs() {
 # place each time, like "[██████░░░░░░░░░░░░░░]  42/168 nginx-common".
 # Only on a terminal. The log keeps only the last drawing of the line.
 progress() {
-    local done=$1 total=$2 name=$3 width=20 full empty
+    local done=$1 total=$2 name=$3 width=20 full empty name_width
     ((on_terminal)) || return 0
+
+    # The name gets what is left of the terminal's width, up to 40, so
+    # the line never wraps, which would break drawing it again in place
+    name_width=$((columns - 26 - 2 * ${#total}))
+    name_width=$((name_width > 40 ? 40 : name_width < 0 ? 0 : name_width))
 
     printf -v full '%*s' $((done * width / total)) ''
     printf -v empty '%*s' $((width - ${#full})) ''
     # The name is cut or padded to the same length, so a short name
     # covers all of a long one drawn before it
-    printf '\r[%s%s] %*d/%d %-40.40s' "${full// /█}" "${empty// /░}" ${#total} "$done" "$total" "$name"
+    printf '\r[%s%s] %*d/%d %-*.*s' "${full// /█}" "${empty// /░}" ${#total} "$done" "$total" \
+        "$name_width" "$name_width" "$name"
 }
 
 # dnf and yum keep a history of what they change, and can undo each
