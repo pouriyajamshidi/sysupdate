@@ -43,6 +43,8 @@ You can also make a `cron` job to run it at the time of your liking:
 
 `cron` runs as root with no `$SUDO_USER`, so name the user explicitly there if you want your toolchains and caches looked after too. There is also no one there to answer questions, so `--yes` answers yes to all of them. Without it, the steps that ask first are skipped.
 
+If the terminal goes away during a run, like when an SSH connection drops, sysupdate keeps going to the end instead of stopping halfway through an upgrade. From then on there is no one to answer its questions, so it acts as if run from `cron`. Everything still goes to the log.
+
 To keep sysupdate itself up to date, use `--self`, which `--all` also does. It downloads sysupdate from the same address as the quick install above and, if it is not the same as yours, asks before putting it in place. It never replaces your copy with an older one, or with one that has mistakes in it. A copy in a git checkout is left alone, so use `git pull` there. The new copy is used from the next run.
 
 ## Configuration

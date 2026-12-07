@@ -150,7 +150,9 @@ ask() {
         return 1
     fi
 
-    read -rp "$question " answer
+    # If the terminal goes away while waiting, the read fails, which
+    # counts as no. The same goes for the other questions below.
+    read -rp "$question " answer || answer=
     [[ $answer == [yY]* ]]
 }
 
@@ -171,7 +173,7 @@ pick() {
         return 0
     fi
 
-    read -rp "    [1/2/N] " answer
+    read -rp "    [1/2/N] " answer || answer=
     case $answer in
     1) return 1 ;;
     2) return 2 ;;
@@ -1839,10 +1841,10 @@ ask_reboot() {
         return 0
     fi
 
-    read -rp "$question " answer
+    read -rp "$question " answer || answer=
     while [[ -n $answer ]]; do
         reboot_at=$(shutdown_time "$answer") && return 0
-        read -rp "    Not a time I can read or it has passed, try again: " answer
+        read -rp "    Not a time I can read or it has passed, try again: " answer || answer=
     done
 }
 
@@ -2458,13 +2460,20 @@ main() {
 
     prepare_log
 
+    # If the terminal goes away, like when an SSH connection drops, keep
+    # going instead of stopping halfway through an upgrade, which can
+    # leave packages half installed. tee keeps writing the log even when
+    # it can't write to the screen anymore. With no terminal, questions
+    # are answered as if run from cron.
+    trap '' HUP
+
     {
         if ((revert_last)); then
             revert
         else
             run
         fi
-    } 2>&1 | tee >(sed -u 's/.*\r//; s/\x1b\[[0-9;]*m//g; s/\x1b(B//g' >>"$LOG_FILE")
+    } 2>&1 | tee --output-error=warn >(sed -u 's/.*\r//; s/\x1b\[[0-9;]*m//g; s/\x1b(B//g' >>"$LOG_FILE")
     exit "${PIPESTATUS[0]}"
 }
 
