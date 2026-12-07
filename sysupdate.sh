@@ -1649,14 +1649,17 @@ restore_files() {
 }
 
 # Asks which upgrade to make to the image, ending each question with
-# `where`. Puts the new tag in the caller's `tag`, or leaves it empty to
-# pull the newer build of the tag we have. Returns 1 if the answer is no.
+# `where`. Puts the new tag in the variable named first, or leaves it
+# empty to pull the newer build of the tag we have. Returns 1 if the
+# answer is no.
 #
 # When there is both an upgrade in the same major (or a rebuild) and a new
 # major version, you pick one. A new major version can break things, so
 # --yes never says yes to it.
+# shellcheck disable=SC2034 # chosen is the caller's variable
 choose_upgrade() {
-    local name=$1 action=$2 major=$3 where=$4 small=""
+    local -n chosen=$1
+    local name=$2 action=$3 major=$4 where=$5 small=""
 
     # The newer tag in the same major. A rebuild keeps the tag we have.
     if [[ $action == "tag "* ]]; then
@@ -1667,13 +1670,13 @@ choose_upgrade() {
         pick "Upgrade $name$where to:" \
             "${small:-the newer build of ${name##*:}}" "$major, a new major version"
         case $? in
-        1) tag=$small ;;
-        2) tag=$major ;;
+        1) chosen=$small ;;
+        2) chosen=$major ;;
         *) return 1 ;;
         esac
     elif [[ -n $small ]]; then
         ask "Upgrade $name to $small$where?" || return 1
-        tag=$small
+        chosen=$small
     elif [[ $action == pull ]]; then
         ask "Pull the newer $name$where?" || return 1
     elif ((assume_yes)); then
@@ -1681,7 +1684,7 @@ choose_upgrade() {
         return 1
     else
         ask "Upgrade $name to $major, a new major version$where?" || return 1
-        tag=$major
+        chosen=$major
     fi
 }
 
@@ -1710,7 +1713,7 @@ upgrade_project() {
         fi
     done
 
-    choose_upgrade "$name" "$action" "$major" " for ${services[*]} in $project" || return 0
+    choose_upgrade tag "$name" "$action" "$major" " for ${services[*]} in $project" || return 0
 
     mkdir -p "$undo_run/docker"
     backups=$(mktemp -d "$undo_run/docker/XXXXXX")
@@ -1768,7 +1771,7 @@ compose_run() {
 upgrade_unused_image() {
     local name=$1 action=$2 major=$3 tag="" old_id new
 
-    choose_upgrade "$name" "$action" "$major" " (no container uses it, the old one is removed)" || return 0
+    choose_upgrade tag "$name" "$action" "$major" " (no container uses it, the old one is removed)" || return 0
 
     old_id=$(docker image inspect --format '{{.Id}}' "$name")
     new=${name%:*}:${tag:-${name##*:}}
