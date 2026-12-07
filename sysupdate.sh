@@ -876,12 +876,7 @@ check_github_tool() {
         fi
     fi
 
-    case $message in
-    "up to date"*) color=$green ;;
-    "could not check"* | "not installed") color=$dim ;;
-    *) color=$yellow ;;
-    esac
-
+    color=$(message_color "$message")
     printf '%-*s  %s%s%s\n' "$width" "$command" "$color" "$(mark_tag_change "$message" "$color")" "$nocolor"
 
     for path in "${paths[@]:1}"; do
@@ -1503,12 +1498,7 @@ check_images() {
         message="" action="" major=""
         { read -r message; read -r action; read -r major; } <"$results/$i"
 
-        case $message in
-        "up to date"*) color=$green ;;
-        "could not check"*) color=$dim ;;
-        *) color=$yellow ;;
-        esac
-
+        color=$(message_color "$message")
         printf '%-*s  %s%s%s\n' "$width" "${images[i]}" "$color" "$(mark_tag_change "$message" "$color")" "$nocolor"
         image_containers "${images[i]}"
 
@@ -1523,6 +1513,17 @@ check_images() {
     done
 
     rm -rf "$results"
+}
+
+# The color of a line about a GitHub tool or a Docker image: green when
+# it is up to date, dim when it could not be checked, and yellow when a
+# newer one is out
+message_color() {
+    case $1 in
+    "up to date"*) echo "$green" ;;
+    "could not check"* | "not installed") echo "$dim" ;;
+    *) echo "$yellow" ;;
+    esac
 }
 
 # In a line like "12.1.0 → 12.3.2 (13.0.1 also out)", marks the part of
