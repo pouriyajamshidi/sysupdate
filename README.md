@@ -96,6 +96,7 @@ The rest is controlled through environment variables:
 | `SYSUPDATE_USER` | `$SUDO_USER` | Same as `--user` |
 | `SYSUPDATE_JOURNAL_KEEP` | `14d` | How much systemd journal to keep |
 | `SYSUPDATE_GITHUB_LIST` | `/etc/sysupdate/github` | The tools to keep up to date from their GitHub releases |
+| `NO_COLOR` | | Set to anything to turn the colors off |
 
 `--toolchains` covers the toolchains that live in a home directory rather than in the system package manager. Each one is only touched if that user actually has it: `rustup`, `choosenim` (stable, devel and itself), `nimble`, `v`, `pyenv` and `uv`. `pyenv` is updated with its `pyenv update` plugin when it has one, and with `git pull` otherwise. `uv` can only update itself when it was installed with its own installer, so a `uv` from `pip` or another package manager is left alone. Running with `sudo` already picks up `$SUDO_USER`, so `--user` is mostly for `cron`.
 

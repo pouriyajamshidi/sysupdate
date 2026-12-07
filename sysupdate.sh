@@ -19,6 +19,14 @@ GITHUB_LIST=${SYSUPDATE_GITHUB_LIST:-/etc/sysupdate/github}
 UNDO_DIR=/var/lib/sysupdate/undo
 
 if [[ -t 1 ]]; then
+    on_terminal=1
+else
+    on_terminal=0
+fi
+
+# Colors are only used on a terminal, and not when NO_COLOR is set, see
+# https://no-color.org
+if ((on_terminal)) && [[ -z ${NO_COLOR:-} ]]; then
     bold=$(tput bold)
     dim=$(tput dim)
     red=$(tput setaf 1)
@@ -29,10 +37,8 @@ if [[ -t 1 ]]; then
     cyan=$(tput setaf 6)
     reverse=$(tput rev)
     nocolor=$(tput sgr0)
-    on_terminal=1
 else
     bold="" dim="" red="" green="" yellow="" blue="" magenta="" cyan="" reverse="" nocolor=""
-    on_terminal=0
 fi
 
 failures=0
@@ -327,6 +333,7 @@ Environment:
                           per line: owner/repo, then the command if it is
                           not named like the repo, then a pattern for the
                           file to download if the right one is not picked
+  NO_COLOR                set to anything to turn the colors off
 EOF
 }
 
