@@ -364,6 +364,17 @@ apt_update() {
     return 1
 }
 
+# Runs apt-get for anything that changes the packages. If something else
+# is installing packages, like unattended-upgrades, it waits up to 5
+# minutes for it to finish instead of failing right away. It never stops
+# to ask, and keeps our own version of a changed config file, with the
+# new one saved next to it as .dpkg-dist.
+apt_get() {
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 \
+        -o Dpkg::Options::=--force-confdef \
+        -o Dpkg::Options::=--force-confold "$@"
+}
+
 # Shows what the upgrade will do before it starts, like nala: a table of
 # the packages with their old and new versions and download size. apt
 # lists them in a dry run, and --print-uris gives the size of each file
@@ -514,24 +525,19 @@ remove_unused() {
     if ((${#removing[@]})); then
         step "Keeping copies of ${#removing[@]} package(s) to be removed" save_debs "${removing[@]}"
     fi
-    clean "$label" apt-get -o DPkg::Lock::Timeout=300 autoremove --purge -y
+    clean "$label" apt_get autoremove --purge -y
 }
 
 # Finishes an install that was cut short. dpkg sets up what it had
 # unpacked, then apt installs again what dpkg was in the middle of
 # unpacking. Changed config files are kept, like in the upgrade.
 finish_cut_install() {
-    dpkg --configure -a --force-confdef --force-confold
-    apt-get install -f -y -o Dpkg::Options::=--force-confdef \
-        -o Dpkg::Options::=--force-confold
+    DEBIAN_FRONTEND=noninteractive dpkg --configure -a --force-confdef --force-confold
+    apt_get install -f -y
 }
 
 update_debian() {
-    # If something else is installing packages, like unattended-upgrades,
-    # wait up to 5 minutes for it to finish instead of failing right away
-    local apt=(apt-get -o DPkg::Lock::Timeout=300) plan changing
-
-    export DEBIAN_FRONTEND=noninteractive
+    local plan changing residual
 
     # An install that was cut short, like by a power cut, leaves dpkg
     # halfway, and apt refuses to do anything until that is finished.
@@ -552,22 +558,16 @@ update_debian() {
         step "Keeping copies of ${#changing[@]} package(s) for --revert" save_debs "${changing[@]}"
     fi
 
-    # Keep our own version of a changed config file instead of asking,
-    # the new one is saved next to it as .dpkg-dist
-    step "Upgrading packages" "${apt[@]}" full-upgrade -y \
-        -o Dpkg::Options::=--force-confdef \
-        -o Dpkg::Options::=--force-confold
-
+    step "Upgrading packages" apt_get full-upgrade -y
     remove_unused "Removing unused packages"
-    clean "Cleaning the package cache" "${apt[@]}" autoclean -y
+    clean "Cleaning the package cache" apt_get autoclean -y
 
-    local residual
     mapfile -t residual < <(dpkg-query -f '${Package}\t${db:Status-Abbrev}\n' -W |
         awk '$2 ~ /^rc/ {print $1}')
 
     if ((${#residual[@]})); then
         clean "Purging leftover config of ${#residual[@]} package(s)" \
-            "${apt[@]}" purge -y "${residual[@]}"
+            apt_get purge -y "${residual[@]}"
     fi
 }
 
@@ -591,7 +591,7 @@ save_debs() {
         echo "Installing dpkg-repack, to rebuild the packages that can't be downloaded anymore"
         # apt's notes, like debconf's about apt-utils, are only shown
         # if the install fails
-        if ! out=$(apt-get -o DPkg::Lock::Timeout=300 install -y -qq dpkg-repack 2>&1); then
+        if ! out=$(apt_get install -y -qq dpkg-repack 2>&1); then
             echo "$out"
         fi
     fi
@@ -1055,7 +1055,7 @@ install_release() {
     check_sum "$file" "$url" "$sums" || return 1
 
     case $file in
-    *.deb) save_debs "$(dpkg-deb -f "$file" Package)" && apt-get install -y "$file" ;;
+    *.deb) save_debs "$(dpkg-deb -f "$file" Package)" && apt_get install -y "$file" ;;
     *.rpm) if have dnf; then dnf install -y "$file"; else rpm -U "$file"; fi ;;
     *) replace_tool "$dir" "$file" "$command" "$path" "$latest" ;;
     esac
@@ -2028,9 +2028,7 @@ revert_debs() {
 put_back_debs() {
     local dir=$1 auto
 
-    apt-get -o DPkg::Lock::Timeout=300 install -y --allow-downgrades \
-        -o Dpkg::Options::=--force-confdef \
-        -o Dpkg::Options::=--force-confold "${@:2}" || return 1
+    apt_get install -y --allow-downgrades "${@:2}" || return 1
 
     mapfile -t auto < <(for deb in "${@:2}"; do dpkg-deb -f "$deb" Package; done | grep -Fx -f "$dir/auto")
     if ((${#auto[@]})); then
