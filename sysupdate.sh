@@ -652,12 +652,9 @@ progress() {
 # dnf and yum keep a history of what they change, and can undo each
 # change, so the IDs of the ones this run makes are noted for --revert
 update_rpm() {
-    local manager=yum first last
+    local manager first last
 
-    if have dnf; then
-        manager=dnf
-    fi
-
+    manager=$(rpm_manager)
     first=$(last_transaction "$manager")
     step "Upgrading packages" "$manager" upgrade -y --refresh
     clean "Removing unused packages" "$manager" autoremove -y
@@ -668,6 +665,15 @@ update_rpm() {
     fi
 
     clean "Cleaning the package cache" "$manager" clean all
+}
+
+# Prints dnf, or yum on older systems that don't have it
+rpm_manager() {
+    if have dnf; then
+        echo dnf
+    else
+        echo yum
+    fi
 }
 
 # Prints the ID of the newest dnf or yum transaction, like 42
@@ -2055,12 +2061,9 @@ put_back_debs() {
 # from the package sources. RHEL and the like keep them, Fedora does not,
 # so there it can fail. The ones left are written back to the list.
 revert_transactions() {
-    local file=$1 manager=yum ids id left=()
+    local file=$1 manager ids id left=()
 
-    if have dnf; then
-        manager=dnf
-    fi
-
+    manager=$(rpm_manager)
     mapfile -t ids < <(tac "$file")
     for id in "${ids[@]}"; do
         echo
