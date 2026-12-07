@@ -167,6 +167,17 @@ ask() {
     [[ $answer == [yY]* ]]
 }
 
+# Upgrades that ask before each one are skipped when there is no one to
+# ask, like when run from cron, unless --yes is given. Says so if they are.
+can_ask_each() {
+    if ((assume_yes)) || [[ -t 0 ]]; then
+        return 0
+    fi
+
+    warn "Not upgrading $1: there is no terminal to ask before each one, see --yes"
+    return 1
+}
+
 # Asks to pick one of two choices. Returns 1 or 2 for the one picked, or
 # 0 for neither. With --yes the answer is 1. With no terminal to ask, like
 # when run from cron, the answer is neither.
@@ -1020,10 +1031,7 @@ upgrade_github_tools() {
         return 0
     fi
 
-    if ((!assume_yes)) && [[ ! -t 0 ]]; then
-        warn "Not upgrading GitHub tools: there is no terminal to ask before each one, see --yes"
-        return 0
-    fi
+    can_ask_each "GitHub tools" || return 0
 
     for upgrade in "${github_upgrades[@]}"; do
         IFS='|' read -r command path version latest url sums <<<"$upgrade"
@@ -1786,10 +1794,7 @@ upgrade_images() {
         return 0
     fi
 
-    if ((!assume_yes)) && [[ ! -t 0 ]]; then
-        warn "Not upgrading images: there is no terminal to ask before each one, see --yes"
-        return 0
-    fi
+    can_ask_each "images" || return 0
 
     for upgrade in "${image_upgrades[@]}"; do
         IFS='|' read -r name action major <<<"$upgrade"
