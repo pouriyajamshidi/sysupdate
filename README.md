@@ -98,6 +98,7 @@ The rest is controlled through environment variables:
 | `SYSUPDATE_USER` | `$SUDO_USER` | Same as `--user` |
 | `SYSUPDATE_JOURNAL_KEEP` | `14d` | How much systemd journal to keep |
 | `SYSUPDATE_GITHUB_LIST` | `/etc/sysupdate/github` | The tools to keep up to date from their GitHub releases |
+| `SYSUPDATE_GITHUB_TOKEN` | | A GitHub token, so GitHub answers more than 60 checks an hour |
 | `NO_COLOR` | | Set to anything to turn the colors off |
 
 `--toolchains` covers the toolchains that live in a home directory rather than in the system package manager. Each one is only touched if that user actually has it: `rustup`, `choosenim` (stable, devel and itself), `nimble`, `v`, `pyenv` and `uv`. `pyenv` is updated with its `pyenv update` plugin when it has one, and with `git pull` otherwise. `uv` can only update itself when it was installed with its own installer, so a `uv` from `pip` or another package manager is left alone. Running with `sudo` already picks up `$SUDO_USER`, so `--user` is mostly for `cron`.
@@ -130,6 +131,8 @@ Each tool is found the way you would find it, in your own folders like `~/.local
 The file to download is picked by its name: it must be for Linux and this CPU, and not a checksum or the source code. A tool that came from a `.deb` or `.rpm` gets the same kind of file. When more than one file is left, the shortest name wins, which is usually the plain build, like `gnu` over `musl`. If that is not the one you want, like for hugo where you may need the extended build, give a pattern for its name as the third column. To give a pattern, also give the command.
 
 It asks before each upgrade, so from `cron` it does nothing unless you add `--yes`, which still never moves a tool to a new major version. The download is checked against the release's sha256 checksums when it has them, and it says so when it does not. A `.deb` or `.rpm` is installed with the package manager. Anything else is unpacked, and the new program must run and say it is the new version before it takes the place of the old one, keeping its owner and permissions. A tool in your home is only ever run as you, never as root.
+
+Without a token, GitHub answers only 60 checks an hour, one for each tool, and then a tool shows as "could not check". If your list is long or you run it often, set `SYSUPDATE_GITHUB_TOKEN` to a GitHub token. It needs no permissions, since the releases are public.
 
 Docker cleanup can throw away something you still want, so it asks before pruning:
 

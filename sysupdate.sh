@@ -365,6 +365,8 @@ Environment:
                           per line: owner/repo, then the command if it is
                           not named like the repo, then a pattern for the
                           file to download if the right one is not picked
+  SYSUPDATE_GITHUB_TOKEN  a GitHub token, so GitHub answers more than 60
+                          checks an hour, for a long GitHub list
   NO_COLOR                set to anything to turn the colors off
 EOF
 }
@@ -943,11 +945,22 @@ tool_version() {
 latest_release() {
     local json
 
-    json=$(curl -fsL --max-time 20 "https://api.github.com/repos/$1/releases/latest") || return 1
+    json=$(curl -fsL --max-time 20 -K <(github_auth) \
+        "https://api.github.com/repos/$1/releases/latest") || return 1
 
     grep -oE '"tag_name": *"[^"]*"' <<<"$json" | head -n 1 |
         grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1
     grep -oE '"browser_download_url": *"[^"]*"' <<<"$json" | cut -d '"' -f 4
+}
+
+# GitHub only answers 60 questions an hour without a token, which a long
+# list can use up. With SYSUPDATE_GITHUB_TOKEN set, prints the line that
+# makes curl send it. It is given to curl as a config file, since on the
+# command line every user on the machine could see it.
+github_auth() {
+    if [[ -n ${SYSUPDATE_GITHUB_TOKEN:-} ]]; then
+        printf 'header = "Authorization: Bearer %s"\n' "$SYSUPDATE_GITHUB_TOKEN"
+    fi
 }
 
 # Says how the program got there: from a .deb, from an .rpm, or as a file
