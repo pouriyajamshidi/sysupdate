@@ -1685,22 +1685,20 @@ choose_upgrade() {
 # with the digest of the old image, so --revert can put them back and pull
 # the exact image the services ran before. The image itself is not kept.
 upgrade_project() {
-    local name=$1 action=$2 major=$3 project=$4 services files workdir file compose
+    local name=$1 action=$2 major=$3 project=$4 services file_list files workdir file
     local tag="" backups digest
 
     mapfile -t services < <(awk -F '|' -v n="$name" -v p="$project" \
         '$1 == n && $6 == p {print $7}' <<<"$docker_containers" | sort -u)
-    IFS='|' read -r _ _ _ _ files _ _ workdir < <(awk -F '|' -v n="$name" -v p="$project" \
+    IFS='|' read -r _ _ _ _ file_list _ _ workdir < <(awk -F '|' -v n="$name" -v p="$project" \
         '$1 == n && $6 == p' <<<"$docker_containers" | head -n 1)
-    IFS=, read -ra files <<<"$files"
+    IFS=, read -ra files <<<"$file_list"
 
-    compose=(docker compose --progress plain -p "$project" --project-directory "$workdir")
     for file in "${files[@]}"; do
         if [[ ! -f $file ]]; then
             echo "Skipping $project: $file is gone"
             return 0
         fi
-        compose+=(-f "$file")
     done
 
     choose_upgrade "$name" "$action" "$major" " for ${services[*]} in $project" || return 0
@@ -1717,11 +1715,13 @@ upgrade_project() {
     # Like nginx@sha256:..., the name the registry knows this image by
     digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$name" 2>/dev/null)
 
-    if step "Pulling ${name%:*}:${tag:-${name##*:}} for $project" "${compose[@]}" pull "${services[@]}" &&
-        step "Recreating ${services[*]} in $project" "${compose[@]}" up -d "${services[@]}"; then
+    if step "Pulling ${name%:*}:${tag:-${name##*:}} for $project" \
+        compose_run "$project" "$workdir" "$file_list" pull "${services[@]}" &&
+        step "Recreating ${services[*]} in $project" \
+        compose_run "$project" "$workdir" "$file_list" up -d "${services[@]}"; then
         if [[ -n $digest ]]; then
             printf '%s|%s|%s|%s|%s|%s\n' "$name" "$project" "$workdir" \
-                "$(IFS=,; echo "${files[*]}")" "${services[*]}" "$digest" >"$backups/info"
+                "$file_list" "${services[*]}" "$digest" >"$backups/info"
         else
             echo "$name has no digest from a registry, so --revert can't put it back"
             rm -rf "$backups"
@@ -1732,10 +1732,24 @@ upgrade_project() {
     if [[ -n $tag ]]; then
         restore_files "$backups" "${files[@]}" "$workdir/.env"
         step "Going back to $name for ${services[*]} in $project" \
-            "${compose[@]}" up -d "${services[@]}"
+            compose_run "$project" "$workdir" "$file_list" up -d "${services[@]}"
     fi
 
     rm -rf "$backups"
+}
+
+# Runs docker compose for the project the way it was started: from its
+# folder and with its compose files, given as a list split by commas, like
+# Docker Compose writes them in the container's labels
+compose_run() {
+    local project=$1 workdir=$2 files file args=()
+
+    IFS=, read -ra files <<<"$3"
+    for file in "${files[@]}"; do
+        args+=(-f "$file")
+    done
+
+    docker compose --progress plain -p "$project" --project-directory "$workdir" "${args[@]}" "${@:4}"
 }
 
 # Upgrades an image no container uses: pulls the newer one, then removes
@@ -2117,22 +2131,17 @@ put_back() {
 # its compose and .env files go back, the old image is pulled by its digest and
 # given its name again, and the services are recreated with it
 revert_compose() {
-    local dir=$1 name project workdir files services digest file compose
+    local dir=$1 name project workdir file_list files services digest
 
-    IFS='|' read -r name project workdir files services digest <"$dir/info"
-    IFS=, read -ra files <<<"$files"
+    IFS='|' read -r name project workdir file_list services digest <"$dir/info"
+    IFS=, read -ra files <<<"$file_list"
 
     ask "Put back $name for $services in $project?" || return 0
-
-    compose=(docker compose --progress plain -p "$project" --project-directory "$workdir")
-    for file in "${files[@]}"; do
-        compose+=(-f "$file")
-    done
 
     restore_files "$dir" "${files[@]}" "$workdir/.env"
     # shellcheck disable=SC2086 # services is a list of names
     if step "Putting back $name for $services in $project" \
-        put_back_image "$digest" "$name" "${compose[@]}" up -d $services; then
+        put_back_image "$digest" "$name" compose_run "$project" "$workdir" "$file_list" up -d $services; then
         rm -rf "$dir"
     fi
 }
