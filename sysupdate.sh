@@ -450,6 +450,26 @@ show_upgrades() {
     ' <(printf '%s\n' "$files") <(printf '%s\n' "$plan")
 }
 
+# A small /boot can fill up while a new kernel is installed: its initramfs
+# is written next to the old ones and apt-get then fails with
+# "cpio: write error: No space left on device". Warn before upgrading if
+# the space left is less than two of the biggest initramfs, one for the
+# new initramfs and about as much again for the new kernel and its files.
+check_boot_space() {
+    local avail biggest
+
+    mountpoint -q /boot 2>/dev/null || return 0
+    LC_ALL=C apt-get -s full-upgrade | grep -Eq '^Inst linux-image-' || return 0
+
+    avail=$(df --output=avail -B1 /boot | awk 'NR == 2 {print $1}')
+    biggest=$(stat -c %s /boot/initrd.img-* 2>/dev/null | sort -n | tail -1)
+    [[ $avail =~ ^[0-9]+$ && $biggest =~ ^[0-9]+$ ]] || return 0
+
+    if ((avail < biggest * 2)); then
+        warn "/boot has only $(size "$avail") free, a new kernel needs about $(size $((biggest * 2))). The upgrade may fail with 'No space left on device'. Remove old kernels or set COMPRESS=xz in /etc/initramfs-tools/initramfs.conf"
+    fi
+}
+
 update_debian() {
     # If something else is installing packages, like unattended-upgrades,
     # wait up to 5 minutes for it to finish instead of failing right away
@@ -459,6 +479,7 @@ update_debian() {
 
     step "Refreshing package lists" apt_update
     step "Checking what will change" show_upgrades
+    check_boot_space
 
     # The packages that will be upgraded or removed, from lines like
     # "Inst name [old version] (...)" and "Remv name [old version]"
