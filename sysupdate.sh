@@ -453,29 +453,57 @@ show_upgrades() {
 
 # A small /boot can fill up while a new kernel is installed: its initramfs
 # is written next to the old ones and apt-get then fails with
-# "cpio: write error: No space left on device". Warn before upgrading if
-# the space left is less than two of the biggest initramfs, one for the
-# new initramfs and about as much again for the new kernel and its files.
+# "cpio: write error: No space left on device". apt only removes old
+# kernels after the upgrade, which is too late, so if /boot is short on
+# space they are removed first. If that is not enough, it warns.
 # It is given the dry run of the upgrade, to see if a new kernel comes.
 check_boot_space() {
-    local plan=$1 avail biggest
+    local plan=$1 avail need
 
     mountpoint -q /boot 2>/dev/null || return 0
     grep -Eq '^Inst linux-image-' <<<"$plan" || return 0
+    read -r avail need < <(boot_space) || return 0
+    ((avail < need)) || return 0
+
+    echo
+    echo "/boot has only $(size "$avail") free, a new kernel needs about $(size "$need")"
+    remove_unused "Removing old kernels and other unused packages to make room in /boot"
+
+    read -r avail need < <(boot_space) || return 0
+    if ((avail < need)); then
+        warn "/boot has only $(size "$avail") free, a new kernel needs about $(size "$need"). The upgrade may fail with 'No space left on device'. Remove old kernels or set COMPRESS=xz in /etc/initramfs-tools/initramfs.conf"
+    fi
+}
+
+# Prints the free space of /boot and the space a new kernel needs there,
+# in bytes. That is two of the biggest initramfs, one for the new
+# initramfs and about as much again for the new kernel and its files.
+boot_space() {
+    local avail biggest
 
     avail=$(df --output=avail -B1 /boot | awk 'NR == 2 {print $1}')
     biggest=$(stat -c %s /boot/initrd.img-* 2>/dev/null | sort -n | tail -1)
-    [[ $avail =~ ^[0-9]+$ && $biggest =~ ^[0-9]+$ ]] || return 0
+    [[ $avail =~ ^[0-9]+$ && $biggest =~ ^[0-9]+$ ]] || return 1
 
-    if ((avail < biggest * 2)); then
-        warn "/boot has only $(size "$avail") free, a new kernel needs about $(size $((biggest * 2))). The upgrade may fail with 'No space left on device'. Remove old kernels or set COMPRESS=xz in /etc/initramfs-tools/initramfs.conf"
+    echo "$avail $((biggest * 2))"
+}
+
+# Keeps copies of the packages apt no longer needs, for --revert, then
+# removes them, under the given heading
+remove_unused() {
+    local label=$1 removing
+
+    mapfile -t removing < <(LC_ALL=C apt-get -s autoremove --purge | awk '/^(Remv|Purg) / {print $2}')
+    if ((${#removing[@]})); then
+        step "Keeping copies of ${#removing[@]} package(s) to be removed" save_debs "${removing[@]}"
     fi
+    clean "$label" apt-get -o DPkg::Lock::Timeout=300 autoremove --purge -y
 }
 
 update_debian() {
     # If something else is installing packages, like unattended-upgrades,
     # wait up to 5 minutes for it to finish instead of failing right away
-    local apt=(apt-get -o DPkg::Lock::Timeout=300) plan changing removing
+    local apt=(apt-get -o DPkg::Lock::Timeout=300) plan changing
 
     export DEBIAN_FRONTEND=noninteractive
 
@@ -496,11 +524,7 @@ update_debian() {
         -o Dpkg::Options::=--force-confdef \
         -o Dpkg::Options::=--force-confold
 
-    mapfile -t removing < <(LC_ALL=C apt-get -s autoremove --purge | awk '/^(Remv|Purg) / {print $2}')
-    if ((${#removing[@]})); then
-        step "Keeping copies of ${#removing[@]} package(s) to be removed" save_debs "${removing[@]}"
-    fi
-    clean "Removing unused packages" "${apt[@]}" autoremove --purge -y
+    remove_unused "Removing unused packages"
     clean "Cleaning the package cache" "${apt[@]}" autoclean -y
 
     local residual
