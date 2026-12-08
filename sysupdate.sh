@@ -1467,17 +1467,18 @@ list_containers() {
         }'
 }
 
-# Prints the containers made from the image and the compose file each came
-# from, so you know where to bump the version. A container still running
-# an older copy of the image, from before the last pull, is pointed out.
+# Prints the containers made from the image. The compose file each came
+# from is shown when an upgrade is offered, to keep this list short. A
+# container still running an older copy of the image, from before the last
+# pull, is pointed out.
 # A name pinned by digest, like nginx:1.27@sha256:..., may not be known to
 # docker image inspect, and needs no such note anyway.
 image_containers() {
-    local name=$1 id ref image_id container state compose note
+    local name=$1 id ref image_id container state note
 
     id=$(docker image inspect --format '{{.Id}}' "$name" 2>/dev/null)
 
-    while IFS='|' read -r ref image_id container state compose _; do
+    while IFS='|' read -r ref image_id container state _; do
         if [[ $ref != "$name" ]]; then
             continue
         fi
@@ -1486,7 +1487,7 @@ image_containers() {
         if [[ -n $id && $image_id != "$id" ]]; then
             note=", uses an older copy: recreate it"
         fi
-        printf '    %s (%s%s)%s\n' "$container" "$state" "$note" "${compose:+ $dim$compose$nocolor}"
+        printf '    %s (%s%s)\n' "$container" "$state" "$note"
     done <<<"$docker_containers"
 }
 
@@ -1742,7 +1743,7 @@ upgrade_project() {
         fi
     done
 
-    choose_upgrade tag "$name" "$action" "$major" " for ${services[*]} in $project" || return 0
+    choose_upgrade tag "$name" "$action" "$major" " for ${services[*]} in $project (${file_list//,/, })" || return 0
 
     mkdir -p "$undo_run/docker"
     backups=$(mktemp -d "$undo_run/docker/XXXXXX")
