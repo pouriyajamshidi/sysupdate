@@ -1960,6 +1960,10 @@ upgrade_images() {
     for upgrade in "${image_upgrades[@]}"; do
         IFS='|' read -r name action major <<<"$upgrade"
 
+        # The upgrades before this one may have changed which containers
+        # use which image, so look again
+        docker_containers=$(list_containers)
+
         mapfile -t skipped < <(awk -F '|' -v n="$name" \
             '$1 == n && $6 == "" {print $3}' <<<"$docker_containers")
         for container in "${skipped[@]}"; do
