@@ -125,6 +125,15 @@ size() {
     numfmt --to=iec --round=nearest --suffix=B "$1"
 }
 
+# Seconds since the machine started. Unlike $SECONDS, this does not jump
+# when the clock is set during the run, like when NTP corrects it, so how
+# long something took never comes out negative or an hour too long.
+uptime_seconds() {
+    local up
+    read -r up _ </proc/uptime
+    echo "${up%.*}"
+}
+
 # Turns seconds into something like 45s or 2m 13s
 duration() {
     if (($1 >= 60)); then
@@ -206,15 +215,16 @@ pick() {
 # Runs one step of the update under a heading, and notes how it went and
 # how long it took for the summary at the end
 step() {
-    local label=$1 started=$SECONDS failed=0 took
+    local label=$1 started failed=0 took
     shift
+    started=$(uptime_seconds)
 
     # The heading is in a colored band, like the section titles but with
     # no line after it, so each step is easy to spot
     printf '\n%s ▸ %s %s\n' "$section_color$bold$reverse" "$label" "$nocolor"
 
     "$@" || failed=1
-    took=$((SECONDS - started))
+    took=$(($(uptime_seconds) - started))
 
     step_labels+=("$label")
     step_seconds+=("$took")
@@ -2007,7 +2017,8 @@ replace_self() {
 # put back is removed from the run's folder, and so is the folder once it
 # is empty, so the next --revert goes one run further back.
 revert() {
-    local started=$SECONDS run dir
+    local started run dir
+    started=$(uptime_seconds)
 
     header
 
@@ -2247,7 +2258,7 @@ header() {
 finished() {
     local rest
 
-    rest=" in $(duration $((SECONDS - $1)))"
+    rest=" in $(duration $(($(uptime_seconds) - $1)))"
 
     if ((failures)); then
         rest+=" with $failures problem(s)"
@@ -2265,7 +2276,8 @@ finished() {
 }
 
 run() {
-    local started=$SECONDS
+    local started
+    started=$(uptime_seconds)
 
     header
     prepare_undo
