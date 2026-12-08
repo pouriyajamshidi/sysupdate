@@ -1780,8 +1780,8 @@ choose_upgrade() {
 # The old files are kept in a folder of the run's docker folder,
 # with the digest of the old image, so --revert can put them back and pull
 # the exact image the services ran before. The image itself is not kept:
-# it is removed once no container uses it. One with no digest, like one
-# built here, is kept, since it couldn't be pulled again.
+# it is removed once no container uses it. One built here is kept, since
+# it couldn't be pulled again.
 upgrade_project() {
     local name=$1 action=$2 major=$3 project=$4 services file_list files workdir file
     local tag="" backups digest old_id
@@ -1810,8 +1810,12 @@ upgrade_project() {
         return 0
     fi
 
-    # Like nginx@sha256:..., the name the registry knows this image by
-    digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$name" 2>/dev/null)
+    # Like nginx@sha256:..., the name the registry knows this image by.
+    # One built here has none, or only one the registry doesn't know.
+    digest=""
+    if from_registry "$name"; then
+        digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$name" 2>/dev/null)
+    fi
     old_id=$(docker image inspect --format '{{.Id}}' "$name" 2>/dev/null)
 
     if step "Pulling ${name%:*}:${tag:-${name##*:}} for $project" \
@@ -1823,7 +1827,7 @@ upgrade_project() {
                 "$file_list" "${services[*]}" "$digest" >"$backups/info"
             remove_replaced_image "$name" "$old_id"
         else
-            echo "$name has no digest from a registry, so --revert can't put it back"
+            echo "$name was not pulled from a registry, so --revert can't put it back"
             rm -rf "$backups"
         fi
         return 0
