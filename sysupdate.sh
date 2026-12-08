@@ -658,6 +658,9 @@ save_debs() {
         fi
     fi
 
+    # An empty line keeps the bar from running into the step's heading,
+    # which is in the same color
+    ((on_terminal)) && echo
     for name in "$@"; do
         count=$((count + 1))
         progress "$count" "$#" "$name"
