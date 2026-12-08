@@ -2151,14 +2151,15 @@ reboot_required() {
     fi
 }
 
-# Asks when to reboot, in words like `at` takes: now, 18:30, +30 (minutes),
-# +2 hours or tomorrow 04:00. An empty answer means no reboot. The answer
-# goes in reboot_at, in the form shutdown takes. With --reboot the answer
-# is given ahead. Without it, with --yes or no terminal to ask, like when
-# run from cron, there is no reboot.
+# Asks when to reboot: pick one of a few common times, or type one in
+# words like `at` takes: now, 18:30, +30 (minutes), +2 hours or tomorrow
+# 04:00. An empty answer or n means no reboot. The answer goes in
+# reboot_at, in the form shutdown takes. With --reboot the answer is given
+# ahead. Without it, with --yes or no terminal to ask, like when run from
+# cron, there is no reboot.
 ask_reboot() {
-    local question="$cyan$bold$reverse ? $nocolor When to reboot? Like now, 18:30 or tomorrow 04:00 [Enter to skip]"
-    local answer
+    local question="$cyan$bold$reverse ? $nocolor When to reboot?"
+    local picks=(now +5 +60 03:00) answer
 
     echo
     if [[ -n $reboot_when ]]; then
@@ -2177,9 +2178,21 @@ ask_reboot() {
         return 0
     fi
 
-    read -rp "$question " answer || answer=
-    while [[ -n $answer ]]; do
-        reboot_at=$(shutdown_time "$answer") && return 0
+    printf '%s\n' "$question" \
+        "    1) now" \
+        "    2) in 5 minutes" \
+        "    3) in 1 hour" \
+        "    4) at 03:00 at night" \
+        "    or type a time, like 18:30, +45 (minutes) or tomorrow 04:00"
+    read -rp "    [1-4, a time, or Enter to skip] " answer || answer=
+    while [[ -n $answer && $answer != [nN] ]]; do
+        if [[ $answer == [1-4] ]]; then
+            answer=${picks[answer - 1]}
+        fi
+        # A plain number like 5 is a wrong pick, not 05:00 as date reads it
+        if [[ ! $answer =~ ^[0-9]+$ ]] && reboot_at=$(shutdown_time "$answer"); then
+            return 0
+        fi
         read -rp "    Not a time I can read or it has passed, try again: " answer || answer=
     done
 }

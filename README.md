@@ -260,7 +260,7 @@ What can be put back:
 
 On Debian, before upgrading, it shows a table of the packages that will change, with their old and new versions and download size, much like `nala` does. If an earlier install was cut short, like by a power cut, apt refuses to do anything with "dpkg was interrupted". sysupdate then first runs `dpkg --configure -a` and `apt-get install -f` to finish it.
 
-If a reboot is required afterwards, it says so and asks when to reboot. You can answer the way you would with `at`: `now`, `18:30`, `+30` (minutes), `+2 hours` or `tomorrow 04:00`. A time of day that has passed today means tomorrow. Press Enter to skip it. The reboot is scheduled with `shutdown`, so `shutdown -c` cancels it. With `--reboot WHEN` it does not ask and reboots at that time, which is how to let a `cron` run reboot. Without it, with `--yes` or from `cron`, it does not ask and does not reboot. If DKMS is installed, it also checks that every DKMS module (such as the NVIDIA driver) is built for the newest kernel, so you find out before rebooting instead of after.
+If a reboot is required afterwards, it says so and asks when to reboot. Pick now, in 5 minutes, in 1 hour or 03:00 at night, or type a time the way you would with `at`: `now`, `18:30`, `+30` (minutes), `+2 hours` or `tomorrow 04:00`. A time of day that has passed today means tomorrow. Press Enter to skip it. The reboot is scheduled with `shutdown`, so `shutdown -c` cancels it. With `--reboot WHEN` it does not ask and reboots at that time, which is how to let a `cron` run reboot. Without it, with `--yes` or from `cron`, it does not ask and does not reboot. If DKMS is installed, it also checks that every DKMS module (such as the NVIDIA driver) is built for the newest kernel, so you find out before rebooting instead of after.
 
 ## What a run looks like
 
@@ -330,11 +330,17 @@ Vacuuming done, freed 1.1G of archived journals
 
  !  A reboot is required
 
- ?  When to reboot? Like now, 18:30 or tomorrow 04:00 [Enter to skip] +30
+ ?  When to reboot?
+    1) now
+    2) in 5 minutes
+    3) in 1 hour
+    4) at 03:00 at night
+    or type a time, like 18:30, +45 (minutes) or tomorrow 04:00
+    [1-4, a time, or Enter to skip] 2
 
  ✓ FINISHED  in 1m 36s, freed 1.7GB ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-Reboot scheduled for Sat 2026-09-12 04:32:00 UTC, use 'shutdown -c' to cancel.
+Reboot scheduled for Sat 2026-09-12 04:07:00 UTC, use 'shutdown -c' to cancel.
 ```
 
 ## Supported Operating Systems/Distros
