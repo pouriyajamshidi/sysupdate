@@ -681,23 +681,26 @@ save_debs() {
 }
 
 # Shows how far a long loop has come, on one line that is drawn again in
-# place each time, like "[██████░░░░░░░░░░░░░░]  42/168 nginx-common".
-# Only on a terminal. The log keeps only the last drawing of the line.
+# place each time, like "[██████░░░░░░░░░░░░░░]  42/168  25% nginx-common".
+# The filled part takes the color of the step it is in. Only on a
+# terminal. The log keeps only the last drawing of the line.
 progress() {
     local done=$1 total=$2 name=$3 width=20 full empty name_width
     ((on_terminal)) || return 0
 
     # The name gets what is left of the terminal's width, up to 40, so
     # the line never wraps, which would break drawing it again in place
-    name_width=$((columns - 26 - 2 * ${#total}))
+    name_width=$((columns - 31 - 2 * ${#total}))
     name_width=$((name_width > 40 ? 40 : name_width < 0 ? 0 : name_width))
 
     printf -v full '%*s' $((done * width / total)) ''
     printf -v empty '%*s' $((width - ${#full})) ''
     # The name is cut or padded to the same length, so a short name
     # covers all of a long one drawn before it
-    printf '\r[%s%s] %*d/%d %-*.*s' "${full// /█}" "${empty// /░}" ${#total} "$done" "$total" \
-        "$name_width" "$name_width" "$name"
+    printf '\r%s[%s%s%s%s]%s %*d/%d %3d%%%s %s%-*.*s%s' \
+        "$dim" "$nocolor$section_color$bold" "${full// /█}" "$nocolor$dim" "${empty// /░}" \
+        "$nocolor$bold" ${#total} "$done" "$total" $((done * 100 / total)) "$nocolor" \
+        "$dim" "$name_width" "$name_width" "$name" "$nocolor"
 }
 
 # dnf and yum keep a history of what they change, and can undo each
