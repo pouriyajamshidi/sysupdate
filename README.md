@@ -76,6 +76,9 @@ What to run:
                     the above, then offer to upgrade the Docker Compose
                     services that use them, and the images no container
                     uses, asking before each one
+      --unused-images
+                    delete the Docker images no container uses, asking
+                    before each one (never with --yes)
       --revert      put back what the last run changed, asking before
                     each part (see "Going back" in the README)
 
@@ -197,6 +200,24 @@ Once the services are upgraded, the image they ran before is removed if no conta
 
 An image no container uses is upgraded on its own: the newer one is pulled and the old one removed, so you are not left with both. If you don't need it anymore, answer `d` to only delete it. `--yes` never deletes one.
 
+An image no container uses that has a newer version already on this machine, like `homepage:v2.4.0` with `v2.9.1` here, is only left over, so it is not offered to upgrade. `--unused-images` offers to delete it.
+
+To delete the images no container uses, use `--unused-images`, on its own or with the options above. It lists them, after the upgrades if there are any, and asks before deleting each one. The ones the upgrades just asked about or pulled are left out. An image that a container's image is built on, with `FROM`, counts as used. An image with no digest from a registry, usually one built on this machine, is marked, since it can't be pulled again once deleted. Docker's newer containerd image store gives every image a digest, so there it is not marked. `--yes` never deletes one.
+
+```bash
+sudo sysupdate --unused-images
+```
+
+```text
+ ▸ Looking for images no container uses
+backup:latest                        412MB, made 3 months ago, built here: can't be pulled again
+ghcr.io/gethomepage/homepage:v2.4.0  263MB, made 5 months ago, older than v2.9.1, which is here
+
+ ?  Delete backup:latest (412MB, made 3 months ago, built here: can't be pulled again)? [y/N] n
+
+ ?  Delete ghcr.io/gethomepage/homepage:v2.4.0 (263MB, made 5 months ago, older than v2.9.1, which is here)? [y/N] y
+```
+
 ## Going back
 
 If an upgrade breaks something, `--revert` puts back what the last run changed:
@@ -235,7 +256,7 @@ What can be put back:
 | Arch | `pacman -Syu` | orphan removal, `paccache -rk1` |
 | Any | `snap refresh`, `flatpak update` | disabled snap revisions, unused Flatpak runtimes, journal trim |
 | Your user | `rustup`, `choosenim`, `nimble`, `v`, `pyenv`, `uv` | Go build cache, unused uv cache, pip cache |
-| Docker | - | stopped containers, dangling images, unused networks, build cache, anonymous volumes |
+| Docker | - | stopped containers, dangling images, unused networks, build cache, anonymous volumes, images no container uses |
 
 On Debian, before upgrading, it shows a table of the packages that will change, with their old and new versions and download size, much like `nala` does. If an earlier install was cut short, like by a power cut, apt refuses to do anything with "dpkg was interrupted". sysupdate then first runs `dpkg --configure -a` and `apt-get install -f` to finish it.
 

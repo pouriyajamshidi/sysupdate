@@ -69,6 +69,7 @@ clean_docker=0
 clean_docker_volumes=0
 check_docker_images=0
 upgrade_docker_images=0
+delete_unused_images=0
 prune_images=0
 assume_yes=0
 reboot_when=""
@@ -76,6 +77,8 @@ reboot_at=""
 docker_containers=""
 container_layers=""
 image_upgrades=()
+pulled_images=()
+unused_images=()
 github_upgrades=()
 step_labels=()
 step_seconds=()
@@ -369,6 +372,9 @@ What to run:
                     the above, then offer to upgrade the Docker Compose
                     services that use them, and the images no container
                     uses, asking before each one
+      --unused-images
+                    delete the Docker images no container uses, asking
+                    before each one (never with --yes)
       --revert      put back what the last run changed, asking before
                     each part (see "Going back" in the README)
 
@@ -1514,7 +1520,7 @@ image_containers() {
 # Up to 8 images are checked at the same time, each writing its answer to
 # its own file, so the list still comes out in order.
 check_images() {
-    local images i width=0 results message action major color pinned ref
+    local images i width=0 results message action major color pinned ref newer
 
     mapfile -t images < <(docker images --format '{{.Repository}}:{{.Tag}}' |
         grep -v '<none>' | sort -u)
@@ -1534,6 +1540,7 @@ check_images() {
     wait
 
     docker_containers=$(list_containers)
+    container_layers=$(list_container_layers)
 
     # Containers pinned to an image by its digest, like nginx@sha256:...,
     # are shown but not checked: a digest names one exact image, so there
@@ -1556,7 +1563,16 @@ check_images() {
         printf '%-*s  %s%s%s\n' "$width" "${images[i]}" "$color" "$(mark_tag_change "$message" "$color")" "$nocolor"
         image_containers "${images[i]}"
 
-        if [[ -n $action || -n $major ]]; then
+        if [[ -z $action && -z $major ]]; then
+            continue
+        fi
+
+        # An image no container uses, with a newer version of it already
+        # here, is only left over, like from an upgrade before, so it is
+        # not worth upgrading
+        if ! image_in_use "${images[i]}" && newer=$(newer_local_tag "${images[i]}" "${images[@]}"); then
+            printf '    %sno container uses it and %s is here, see --unused-images%s\n' "$dim" "$newer" "$nocolor"
+        else
             image_upgrades+=("${images[i]}|$action|$major")
         fi
     done
@@ -1567,6 +1583,25 @@ check_images() {
     done
 
     rm -rf "$results"
+}
+
+# Prints the newest tag of the image's repository on this machine that is
+# a newer version of the same shape, like v2.9.1 for homepage:v2.4.0 when
+# both are here. Gets the image, then all the images. Fails if there is
+# none.
+newer_local_tag() {
+    local repo=${1%:*} tag=${1##*:} shape newest="" image other
+
+    shape=$(tag_shape "$tag") || return 1
+
+    for image in "${@:2}"; do
+        other=${image##*:}
+        if [[ ${image%:*} == "$repo" && $other =~ $shape ]] && version_newer "$other" "${newest:-$tag}"; then
+            newest=$other
+        fi
+    done
+
+    [[ -n $newest ]] && echo "$newest"
 }
 
 # The color of a line about a GitHub tool or a Docker image: green when
@@ -1899,6 +1934,7 @@ upgrade_unused_image() {
     new=${name%:*}:${tag:-${name##*:}}
 
     step "Pulling $new" docker pull "$new" || return 0
+    pulled_images+=("$new")
 
     if [[ -n $tag ]]; then
         clean "Removing $name" docker rmi "$name"
@@ -1948,6 +1984,85 @@ upgrade_images() {
             echo "Skipping $name: $container uses it under another name, like its digest"
         else
             upgrade_unused_image "$name" "$action" "$major"
+        fi
+    done
+}
+
+# Lists the images no container uses, with how big and old they are, and
+# notes them for remove_unused_images. With --upgrade-images, the ones it
+# asked about or pulled are left out, since you were just asked about them.
+find_unused_images() {
+    local images skip=() name details newer width=0 unused
+
+    if ((upgrade_docker_images)); then
+        skip=("${image_upgrades[@]%%|*}" "${pulled_images[@]}")
+    fi
+
+    mapfile -t images < <(docker images --format '{{.Repository}}:{{.Tag}}' |
+        grep -v '<none>' | sort -u)
+
+    # The containers as they are now, after the upgrades
+    docker_containers=$(list_containers)
+    container_layers=$(list_container_layers)
+
+    for name in "${images[@]}"; do
+        if [[ " ${skip[*]} " == *" $name "* ]] || image_in_use "$name"; then
+            continue
+        fi
+
+        details=$(image_details "$name")
+        if newer=$(newer_local_tag "$name" "${images[@]}"); then
+            details+=", older than $newer, which is here"
+        fi
+        unused_images+=("$name|$details")
+
+        if ((${#name} > width)); then
+            width=${#name}
+        fi
+    done
+
+    if ((${#unused_images[@]} == 0)); then
+        echo "Every image is used by a container"
+    fi
+    for unused in "${unused_images[@]}"; do
+        printf '%-*s  %s%s%s\n' "$width" "${unused%%|*}" "$dim" "${unused#*|}" "$nocolor"
+    done
+}
+
+# How big and how old the image is, and if it has no digest from a
+# registry, that it can't be pulled again, like
+# "1.2GB, made 3 months ago, built here: can't be pulled again"
+# Docker's newer containerd image store gives every image a digest, even
+# one built here, so there that note is never shown.
+image_details() {
+    docker images --format '{{.Size}}, made {{.CreatedSince}}' "$1" | head -n 1 | tr -d '\n'
+    if [[ $(docker image inspect --format '{{len .RepoDigests}}' "$1" 2>/dev/null) == 0 ]]; then
+        printf ", built here: can't be pulled again"
+    fi
+}
+
+# Asks before deleting each image no container uses. --yes never deletes
+# one, since an image built here can't be pulled again.
+remove_unused_images() {
+    local unused name
+
+    if ((${#unused_images[@]} == 0)); then
+        return 0
+    fi
+
+    if ((assume_yes)); then
+        echo "Not deleting them: --yes never deletes an image no container uses"
+        return 0
+    fi
+    if [[ ! -t 0 ]]; then
+        echo "Not deleting them: there is no terminal to ask before each one"
+        return 0
+    fi
+
+    for unused in "${unused_images[@]}"; do
+        name=${unused%%|*}
+        if ask "Delete $name (${unused#*|})?"; then
+            clean "Deleting $name" docker rmi "$name"
         fi
     done
 }
@@ -2435,7 +2550,7 @@ run() {
         fi
     fi
 
-    if ((clean_docker || check_docker_images)) && have docker; then
+    if ((clean_docker || check_docker_images || delete_unused_images)) && have docker; then
         section "Docker"
 
         if docker_running; then
@@ -2449,6 +2564,11 @@ run() {
 
             if ((upgrade_docker_images)); then
                 upgrade_images
+            fi
+
+            if ((delete_unused_images)); then
+                step "Looking for images no container uses" find_unused_images
+                remove_unused_images
             fi
 
             # Upgrades that pull a newer image under the same tag leave the
@@ -2516,6 +2636,7 @@ main() {
             clean_docker_volumes=1
             check_docker_images=1
             upgrade_docker_images=1
+            delete_unused_images=1
             shift
             ;;
         -s | --system)
@@ -2580,6 +2701,10 @@ main() {
             upgrade_docker_images=1
             shift
             ;;
+        --unused-images)
+            delete_unused_images=1
+            shift
+            ;;
         -y | --yes)
             assume_yes=1
             shift
@@ -2608,7 +2733,7 @@ main() {
         esac
     done
 
-    picked=$((update_sysupdate + update_packages + update_snaps + update_flatpaks + trim_journal + update_toolchains + clean_caches + update_github + clean_docker + check_docker_images))
+    picked=$((update_sysupdate + update_packages + update_snaps + update_flatpaks + trim_journal + update_toolchains + clean_caches + update_github + clean_docker + check_docker_images + delete_unused_images))
 
     if ((revert_last && picked)); then
         echo "--revert runs on its own, with no other things to run" >&2
