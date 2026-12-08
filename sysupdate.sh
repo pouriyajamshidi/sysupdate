@@ -1682,12 +1682,11 @@ mark_change() {
     printf '%s%s%s%s' "${new:0:i}" "$green$bold" "${new:i}" "$nocolor"
 }
 
-# Puts the new tag on the image in the compose files, saving a copy of
-# each file it changes in the backups folder, named after its place in
-# the list of files, with the .env file last. Fails if the tag is not
-# written out in any of them, or set by a variable it can change.
+# Puts the new tag on the image in the compose files. Fails if the tag is
+# not written out in any of them, or set by a variable it can change. To go
+# back, the same is done the other way, from the new tag to the old one.
 set_image_tag() {
-    local name=$1 tag=$2 backups=$3 env=$4 files=("${@:5}") escaped pattern i found=1
+    local name=$1 tag=$2 env=$3 files=("${@:4}") escaped pattern i found=1
 
     # The image may be written with docker.io/ or docker.io/library/ in front
     escaped=${name//./\\.}
@@ -1695,7 +1694,7 @@ set_image_tag() {
 
     for i in "${!files[@]}"; do
         if grep -qE "$pattern" "${files[i]}"; then
-            edit_file "$backups/$i" "${files[i]}" "s,$pattern,\\1\\2${name%:*}:$tag\\5,g"
+            edit_file "${files[i]}" "s,$pattern,\\1\\2${name%:*}:$tag\\5,g"
             found=0
         fi
     done
@@ -1711,7 +1710,7 @@ set_image_tag() {
 # default in the compose file, like ${VERSION-v4.1-3.0.2}. Fails if it is
 # set to another tag, or only in your shell, which we can't see.
 set_tag_variable() {
-    local name=$1 tag=$2 backups=$3 env=$4 files=("${@:5}") old escaped var i found=1
+    local name=$1 tag=$2 env=$3 files=("${@:4}") old escaped var i found=1
 
     escaped=${name%:*}
     escaped=${escaped//./\\.}
@@ -1727,13 +1726,13 @@ set_tag_variable() {
 
     if [[ -f $env ]] && grep -qE "^$var=" "$env"; then
         grep -qE "^$var=[\"']?$old([\"'[:space:]]|\$)" "$env" || return 1
-        edit_file "$backups/${#files[@]}" "$env" "s,^($var=[\"']?)$old([\"'[:space:]]|\$),\\1$tag\\2,"
+        edit_file "$env" "s,^($var=[\"']?)$old([\"'[:space:]]|\$),\\1$tag\\2,"
         return 0
     fi
 
     for i in "${!files[@]}"; do
         if grep -qE "\\\$\\{$var:?-$old\\}" "${files[i]}"; then
-            edit_file "$backups/$i" "${files[i]}" "s,(\\\$\\{$var:?-)$old\\},\\1$tag},g"
+            edit_file "${files[i]}" "s,(\\\$\\{$var:?-)$old\\},\\1$tag},g"
             found=0
         fi
     done
@@ -1741,23 +1740,15 @@ set_tag_variable() {
     return $found
 }
 
-# Runs a sed expression on a file, after copying it to the backup. The
-# file is written in place, so it keeps its owner and permissions.
+# Runs a sed expression on a file. The file is written in place, so it
+# keeps its owner and permissions. No copy of it is kept, not even for a
+# moment, since a compose or .env file can hold passwords.
 edit_file() {
-    local backup=$1 file=$2 expression=$3
+    local file=$1 expression=$2 text
 
-    cp "$file" "$backup"
-    sed -E "$expression" "$backup" >"$file"
-}
-
-restore_files() {
-    local backups=$1 files=("${@:2}") i
-
-    for i in "${!files[@]}"; do
-        if [[ -f $backups/$i ]]; then
-            cat "$backups/$i" >"${files[i]}"
-        fi
-    done
+    # The x keeps the empty lines at the end, which $(...) would drop
+    text=$(sed -E "$expression" "$file" && echo x) || return 1
+    printf '%s' "${text%x}" >"$file"
 }
 
 # Asks which upgrade to make to the image, ending each question with
@@ -1806,16 +1797,16 @@ choose_upgrade() {
 # Upgrades the services of one compose project that use the image. Compose
 # labels each container with its project, files and folder, so we can run
 # the same compose command you would. For a new tag, the compose files, or
-# the .env file, are changed first, and put back if the upgrade fails.
+# the .env file, are changed first, and changed back if the upgrade fails.
 #
-# The old files are kept in a folder of the run's docker folder,
-# with the digest of the old image, so --revert can put them back and pull
-# the exact image the services ran before. The image itself is not kept:
-# it is removed once no container uses it. One built here is kept, since
-# it couldn't be pulled again.
+# A file in the run's docker folder notes the new tag and the digest of the
+# old image, so --revert can change the tag back and pull the exact image
+# the services ran before. The files are not copied, since they can hold
+# passwords. The image itself is not kept: it is removed once no container
+# uses it. One built here is kept, since it couldn't be pulled again.
 upgrade_project() {
     local name=$1 action=$2 major=$3 project=$4 services file_list files workdir file
-    local tag="" backups digest old_id
+    local tag="" info digest old_id
 
     mapfile -t services < <(awk -F '|' -v n="$name" -v p="$project" \
         '$1 == n && $6 == p {print $7}' <<<"$docker_containers" | sort -u)
@@ -1832,12 +1823,8 @@ upgrade_project() {
 
     choose_upgrade tag "$name" "$action" "$major" " for ${services[*]} in $project (${file_list//,/, })" || return 0
 
-    mkdir -p "$undo_run/docker"
-    backups=$(mktemp -d "$undo_run/docker/XXXXXX")
-
-    if [[ -n $tag ]] && ! set_image_tag "$name" "$tag" "$backups" "$workdir/.env" "${files[@]}"; then
+    if [[ -n $tag ]] && ! set_image_tag "$name" "$tag" "$workdir/.env" "${files[@]}"; then
         warn "Could not find $name in ${files[*]}, change it by hand"
-        rm -rf "$backups"
         return 0
     fi
 
@@ -1854,23 +1841,22 @@ upgrade_project() {
         step "Recreating ${services[*]} in $project" \
         compose_run "$project" "$workdir" "$file_list" up -d "${services[@]}"; then
         if [[ -n $digest ]]; then
-            printf '%s|%s|%s|%s|%s|%s\n' "$name" "$project" "$workdir" \
-                "$file_list" "${services[*]}" "$digest" >"$backups/info"
+            mkdir -p "$undo_run/docker"
+            info=$(mktemp "$undo_run/docker/XXXXXX")
+            printf '%s|%s|%s|%s|%s|%s|%s\n' "$name" "$project" "$workdir" \
+                "$file_list" "${services[*]}" "$digest" "$tag" >"$info"
             remove_replaced_image "$name" "$old_id"
         else
             echo "$name was not pulled from a registry, so --revert can't put it back"
-            rm -rf "$backups"
         fi
         return 0
     fi
 
     if [[ -n $tag ]]; then
-        restore_files "$backups" "${files[@]}" "$workdir/.env"
+        set_image_tag "${name%:*}:$tag" "${name##*:}" "$workdir/.env" "${files[@]}"
         step "Going back to $name for ${services[*]} in $project" \
             compose_run "$project" "$workdir" "$file_list" up -d "${services[@]}"
     fi
-
-    rm -rf "$backups"
 }
 
 # Removes the image the services ran before their upgrade, or before
@@ -2297,7 +2283,7 @@ replace_self() {
 # put back is removed from the run's folder, and so is the folder once it
 # is empty, so the next --revert goes one run further back.
 revert() {
-    local started run dir
+    local started run file
     started=$(uptime_seconds)
 
     header
@@ -2324,9 +2310,9 @@ revert() {
         revert_files "$run"
     fi
 
-    for dir in "$run"/docker/*/; do
-        if [[ -f $dir/info ]]; then
-            revert_compose "${dir%/}"
+    for file in "$run"/docker/*; do
+        if [[ -f $file ]]; then
+            revert_compose "$file"
         fi
     done
 
@@ -2447,13 +2433,14 @@ put_back() {
 }
 
 # Asks before putting back the image a compose project was upgraded from:
-# its compose and .env files go back, the old image is pulled by its digest and
-# given its name again, and the services are recreated with it. The newer
-# image they ran is removed once no container uses it.
+# the new tag is changed back to the old one in its compose or .env file,
+# the old image is pulled by its digest and given its name again, and the
+# services are recreated with it. The newer image they ran is removed once
+# no container uses it.
 revert_compose() {
-    local dir=$1 name project workdir file_list files services digest newer newer_id
+    local info=$1 name project workdir file_list files services digest tag newer newer_id
 
-    IFS='|' read -r name project workdir file_list services digest <"$dir/info"
+    IFS='|' read -r name project workdir file_list services digest tag <"$info"
     IFS=, read -ra files <<<"$file_list"
 
     ask "Put back $name for $services in $project?" || return 0
@@ -2461,12 +2448,19 @@ revert_compose() {
     IFS='|' read -r newer newer_id _ < <(list_containers |
         awk -F '|' -v p="$project" -v s="${services%% *}" '$6 == p && $7 == s' | head -n 1)
 
-    restore_files "$dir" "${files[@]}" "$workdir/.env"
+    if [[ -n $tag ]] && ! set_image_tag "${name%:*}:$tag" "${name##*:}" "$workdir/.env" "${files[@]}"; then
+        warn "Could not find ${name%:*}:$tag in ${files[*]}, change it back to $name by hand"
+        return 0
+    fi
+
     # shellcheck disable=SC2086 # services is a list of names
     if step "Putting back $name for $services in $project" \
         put_back_image "$digest" "$name" compose_run "$project" "$workdir" "$file_list" up -d $services; then
-        rm -rf "$dir"
+        rm -f "$info"
         remove_replaced_image "$newer" "$newer_id"
+    elif [[ -n $tag ]]; then
+        # As it was, so the next --revert can try again
+        set_image_tag "$name" "$tag" "$workdir/.env" "${files[@]}"
     fi
 }
 
