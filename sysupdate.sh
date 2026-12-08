@@ -1524,7 +1524,8 @@ image_containers() {
 # it found, for upgrade_images to offer with --upgrade-images.
 #
 # Up to 8 images are checked at the same time, each writing its answer to
-# its own file, so the list still comes out in order.
+# its own file, so the list still comes out in order. A progress bar
+# counts the checks that are done, since nothing else shows until then.
 check_images() {
     local images i width=0 results message action major color pinned ref newer
 
@@ -1532,18 +1533,33 @@ check_images() {
         grep -v '<none>' | sort -u)
     results=$(mktemp -d)
 
+    # An empty line keeps the bar from running into the step's heading,
+    # which is in the same color
+    ((on_terminal && ${#images[@]})) && echo
     for i in "${!images[@]}"; do
         check_image "${images[i]}" >"$results/$i" &
 
         while (($(jobs -rp | wc -l) >= 8)); do
             wait -n
         done
+        progress $((i + 1 - $(jobs -rp | wc -l))) ${#images[@]} "${images[i]}"
 
         if ((${#images[i]} > width)); then
             width=${#images[i]}
         fi
     done
+
+    # The last checks still running
+    while (($(jobs -rp | wc -l))); do
+        wait -n
+        progress $((${#images[@]} - $(jobs -rp | wc -l))) ${#images[@]} ""
+    done
     wait
+
+    if ((on_terminal && ${#images[@]})); then
+        progress ${#images[@]} ${#images[@]} ""
+        printf '\n\n'
+    fi
 
     docker_containers=$(list_containers)
     container_layers=$(list_container_layers)
