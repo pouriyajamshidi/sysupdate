@@ -179,12 +179,16 @@ ask() {
     fi
 
     # If the terminal goes away while waiting, the read fails, which
-    # counts as no. The same goes for the other questions below.
-    read -rp "$question " answer || answer=
-    case $answer in
-    [yY]*) return 0 ;;
-    [dD]*) [[ -n $other ]] && return 2 ;;
-    esac
+    # counts as no. The same goes for the other questions below. An
+    # answer that is not on the list, like a typo, asks again.
+    while read -rp "$question " answer; do
+        case ${answer,,} in
+        y | yes) return 0 ;;
+        n | no | '') return 1 ;;
+        d) [[ -n $other ]] && return 2 ;;
+        esac
+        question="    Please type y or n${other:+ or d}:"
+    done
     return 1
 }
 
@@ -204,7 +208,7 @@ can_ask_each() {
 # when run from cron, the answer is neither. Given what a third choice, d,
 # does, like "delete it", that one can be picked too, and returns 3.
 pick() {
-    local other=${4-} choices="1/2/N" answer
+    local other=${4-} choices="1/2/N" question answer
 
     printf '\n%s ? %s %s\n    1) %s\n    2) %s\n' "$cyan$bold$reverse" "$nocolor" "$1" "$2" "$3"
     if [[ -n $other ]]; then
@@ -222,12 +226,17 @@ pick() {
         return 0
     fi
 
-    read -rp "    [$choices] " answer || answer=
-    case $answer in
-    1) return 1 ;;
-    2) return 2 ;;
-    [dD]*) [[ -n $other ]] && return 3 ;;
-    esac
+    # An answer that is not on the list, like a typo, asks again
+    question="    [$choices]"
+    while read -rp "$question " answer; do
+        case ${answer,,} in
+        1) return 1 ;;
+        2) return 2 ;;
+        n | no | '') return 0 ;;
+        d) [[ -n $other ]] && return 3 ;;
+        esac
+        question="    Please type 1, 2${other:+, d} or n:"
+    done
     return 0
 }
 
