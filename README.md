@@ -202,7 +202,7 @@ An image no container uses is upgraded on its own: the newer one is pulled and t
 
 An image no container uses that has a newer version already on this machine, like `homepage:v2.4.0` with `v2.9.1` here, is only left over, so it is not offered to upgrade. `--unused-images` offers to delete it.
 
-To delete the images no container uses, use `--unused-images`, on its own or with the options above. It lists them, after the upgrades if there are any, and asks before deleting each one. The ones the upgrades just asked about or pulled are left out. An image that a container's image is built on, with `FROM`, counts as used. An image with no digest from a registry, usually one built on this machine, is marked, since it can't be pulled again once deleted. Docker's newer containerd image store gives every image a digest, so there it is not marked. `--yes` never deletes one.
+To delete the images no container uses, use `--unused-images`, on its own or with the options above. It lists them, after the upgrades if there are any, and asks before deleting each one. The ones the upgrades just asked about or pulled are left out. An image that a container's image is built on, with `FROM`, counts as used. An image that was not pulled from a registry, usually one built on this machine, is marked, since it can't be pulled again once deleted. `--yes` never deletes one.
 
 ```bash
 sudo sysupdate --unused-images

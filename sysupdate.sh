@@ -2033,16 +2033,30 @@ find_unused_images() {
     done
 }
 
-# How big and how old the image is, and if it has no digest from a
+# How big and how old the image is, and if it was not pulled from a
 # registry, that it can't be pulled again, like
 # "1.2GB, made 3 months ago, built here: can't be pulled again"
-# Docker's newer containerd image store gives every image a digest, even
-# one built here, so there that note is never shown.
 image_details() {
     docker images --format '{{.Size}}, made {{.CreatedSince}}' "$1" | head -n 1 | tr -d '\n'
-    if [[ $(docker image inspect --format '{{len .RepoDigests}}' "$1" 2>/dev/null) == 0 ]]; then
+    if ! from_registry "$1"; then
         printf ", built here: can't be pulled again"
     fi
+}
+
+# Succeeds if the image was pulled from a registry. Docker's newer
+# containerd image store notes that in Identity. It also gives every image
+# a digest, even one built here, so only where there is no Identity, like
+# on the classic image store, a digest from a registry is looked for.
+from_registry() {
+    local pulled
+
+    pulled=$(docker image inspect --format '{{if .Identity}}{{len .Identity.Pull}}{{end}}' "$1" 2>/dev/null)
+    if [[ -n $pulled ]]; then
+        ((pulled > 0))
+        return
+    fi
+
+    [[ $(docker image inspect --format '{{len .RepoDigests}}' "$1" 2>/dev/null) != 0 ]]
 }
 
 # Asks before deleting each image no container uses. --yes never deletes
