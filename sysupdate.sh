@@ -74,6 +74,7 @@ assume_yes=0
 reboot_when=""
 reboot_at=""
 docker_containers=""
+container_layers=""
 image_upgrades=()
 github_upgrades=()
 step_labels=()
@@ -1725,10 +1726,12 @@ choose_upgrade() {
 #
 # The old files are kept in a folder of the run's docker folder,
 # with the digest of the old image, so --revert can put them back and pull
-# the exact image the services ran before. The image itself is not kept.
+# the exact image the services ran before. The image itself is not kept:
+# it is removed once no container uses it. One with no digest, like one
+# built here, is kept, since it couldn't be pulled again.
 upgrade_project() {
     local name=$1 action=$2 major=$3 project=$4 services file_list files workdir file
-    local tag="" backups digest
+    local tag="" backups digest old_id
 
     mapfile -t services < <(awk -F '|' -v n="$name" -v p="$project" \
         '$1 == n && $6 == p {print $7}' <<<"$docker_containers" | sort -u)
@@ -1756,6 +1759,7 @@ upgrade_project() {
 
     # Like nginx@sha256:..., the name the registry knows this image by
     digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$name" 2>/dev/null)
+    old_id=$(docker image inspect --format '{{.Id}}' "$name" 2>/dev/null)
 
     if step "Pulling ${name%:*}:${tag:-${name##*:}} for $project" \
         compose_run "$project" "$workdir" "$file_list" pull "${services[@]}" &&
@@ -1764,6 +1768,7 @@ upgrade_project() {
         if [[ -n $digest ]]; then
             printf '%s|%s|%s|%s|%s|%s\n' "$name" "$project" "$workdir" \
                 "$file_list" "${services[*]}" "$digest" >"$backups/info"
+            remove_replaced_image "$name" "$old_id"
         else
             echo "$name has no digest from a registry, so --revert can't put it back"
             rm -rf "$backups"
@@ -1778,6 +1783,67 @@ upgrade_project() {
     fi
 
     rm -rf "$backups"
+}
+
+# Removes the image the services ran before their upgrade, once no
+# container uses it, so the next run does not offer to upgrade it as an
+# image no container uses. After a new tag it still has its old name.
+# After a pull under the same tag it is left with no tag, and is only
+# removed if no other tag points to it either.
+remove_replaced_image() {
+    local name=$1 old_id=$2 docker_containers container_layers
+
+    if [[ -z $old_id ]]; then
+        return 0
+    fi
+
+    # image_in_use looks at these, so give it the containers as they are
+    # now, after the upgrade
+    docker_containers=$(list_containers)
+    container_layers=$(list_container_layers)
+    if image_in_use "$old_id"; then
+        return 0
+    fi
+
+    if [[ $(docker image inspect --format '{{.Id}}' "$name" 2>/dev/null) == "$old_id" ]]; then
+        clean "Removing $name, no container uses it now" docker rmi "$name"
+    elif [[ $(docker image inspect --format '{{len .RepoTags}}' "$old_id" 2>/dev/null) == 0 ]]; then
+        clean "Removing the old copy of $name" docker rmi "$old_id"
+    fi
+}
+
+# Succeeds if a container uses the image, by its name or its ID. An image
+# that a container's image is built on, with FROM, counts too: its layers
+# are the first ones of that image. Deleting it would free no space, and
+# one built here couldn't be pulled again to build the other.
+image_in_use() {
+    local id layers
+
+    id=$(docker image inspect --format '{{.Id}}' "$1" 2>/dev/null)
+    if awk -F '|' -v n="$1" -v id="$id" '$1 == n || (id != "" && $2 == id) {found = 1}
+        END {exit !found}' <<<"$docker_containers"; then
+        return 0
+    fi
+
+    layers=$(image_layers "$1")
+    [[ -n $layers ]] &&
+        awk -v l="$layers" 'index($0, l) == 1 {found = 1} END {exit !found}' <<<"$container_layers"
+}
+
+# One line per image a container is made from, with its layers, for
+# image_in_use
+list_container_layers() {
+    local ids
+
+    mapfile -t ids < <(cut -d '|' -f 2 <<<"$docker_containers" | grep . | sort -u)
+    if ((${#ids[@]})); then
+        image_layers "${ids[@]}"
+    fi
+}
+
+# Prints the layers of each image on one line, each followed by a space
+image_layers() {
+    docker image inspect --format '{{range .RootFS.Layers}}{{.}} {{end}}' "$@" 2>/dev/null
 }
 
 # Runs docker compose for the project the way it was started: from its

@@ -191,6 +191,8 @@ Each question about Docker Compose services names the compose files they came fr
 
 Containers not started by Docker Compose are skipped, since Docker can't make them again with the same options.
 
+Once the services are upgraded, the image they ran before is removed if no container uses it anymore, so the next run does not offer to upgrade it again. `--revert` pulls it again by its digest. An image with no digest from a registry, like one built on this machine, is kept, since it can't be pulled again.
+
 An image no container uses is upgraded on its own: the newer one is pulled and the old one removed, so you are not left with both.
 
 ## Going back
