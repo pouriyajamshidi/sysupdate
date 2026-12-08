@@ -1838,11 +1838,11 @@ upgrade_project() {
     rm -rf "$backups"
 }
 
-# Removes the image the services ran before their upgrade, once no
-# container uses it, so the next run does not offer to upgrade it as an
-# image no container uses. After a new tag it still has its old name.
-# After a pull under the same tag it is left with no tag, and is only
-# removed if no other tag points to it either.
+# Removes the image the services ran before their upgrade, or before
+# --revert put them back, once no container uses it, so it is not left
+# behind for the next run to find. After a change of tag it still has its
+# name. After a pull under the same tag it is left with no tag, and is
+# only removed if no other tag points to it either.
 remove_replaced_image() {
     local name=$1 old_id=$2 docker_containers container_layers
 
@@ -1851,7 +1851,7 @@ remove_replaced_image() {
     fi
 
     # image_in_use looks at these, so give it the containers as they are
-    # now, after the upgrade
+    # now
     docker_containers=$(list_containers)
     container_layers=$(list_container_layers)
     if image_in_use "$old_id"; then
@@ -1861,7 +1861,7 @@ remove_replaced_image() {
     if [[ $(docker image inspect --format '{{.Id}}' "$name" 2>/dev/null) == "$old_id" ]]; then
         clean "Removing $name, no container uses it now" docker rmi "$name"
     elif [[ $(docker image inspect --format '{{len .RepoTags}}' "$old_id" 2>/dev/null) == 0 ]]; then
-        clean "Removing the old copy of $name" docker rmi "$old_id"
+        clean "Removing the untagged copy of $name" docker rmi "$old_id"
     fi
 }
 
@@ -2382,20 +2382,25 @@ put_back() {
 
 # Asks before putting back the image a compose project was upgraded from:
 # its compose and .env files go back, the old image is pulled by its digest and
-# given its name again, and the services are recreated with it
+# given its name again, and the services are recreated with it. The newer
+# image they ran is removed once no container uses it.
 revert_compose() {
-    local dir=$1 name project workdir file_list files services digest
+    local dir=$1 name project workdir file_list files services digest newer newer_id
 
     IFS='|' read -r name project workdir file_list services digest <"$dir/info"
     IFS=, read -ra files <<<"$file_list"
 
     ask "Put back $name for $services in $project?" || return 0
 
+    IFS='|' read -r newer newer_id _ < <(list_containers |
+        awk -F '|' -v p="$project" -v s="${services%% *}" '$6 == p && $7 == s' | head -n 1)
+
     restore_files "$dir" "${files[@]}" "$workdir/.env"
     # shellcheck disable=SC2086 # services is a list of names
     if step "Putting back $name for $services in $project" \
         put_back_image "$digest" "$name" compose_run "$project" "$workdir" "$file_list" up -d $services; then
         rm -rf "$dir"
+        remove_replaced_image "$newer" "$newer_id"
     fi
 }
 
