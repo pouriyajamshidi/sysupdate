@@ -1985,6 +1985,12 @@ update_self() {
         failures=$((failures + 1))
     elif version_newer "$VERSION" "$remote"; then
         echo "This copy ($VERSION) is newer than the one on GitHub ($remote), so it is kept"
+    elif [[ $remote == "$VERSION" ]]; then
+        # One of them was changed without a new version, like a copy
+        # changed by hand, and there is no telling which one is newer
+        if ask "Replace sysupdate $VERSION with the one on GitHub, which is also $remote but not the same?"; then
+            step "Replacing sysupdate with the one on GitHub" replace_self "$new" "$path"
+        fi
     elif ask "Replace sysupdate $VERSION with the newer one on GitHub ($remote)?"; then
         step "Upgrading sysupdate to $remote" replace_self "$new" "$path"
     fi
