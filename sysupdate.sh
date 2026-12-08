@@ -156,9 +156,13 @@ same_major() {
 }
 
 # Asks a yes or no question. With --yes the answer is always yes. With no
-# terminal to ask, like when run from cron, the answer is no.
+# terminal to ask, like when run from cron, the answer is no. Given what a
+# third answer, d, does, like "delete it", that one can be picked too, and
+# returns 2.
 ask() {
-    local question="$cyan$bold$reverse ? $nocolor $1 [y/N]" answer
+    local other=${2-} question answer
+
+    question="$cyan$bold$reverse ? $nocolor $1 [y/N${other:+/d to $other}]"
 
     echo
     if ((assume_yes)); then
@@ -174,7 +178,11 @@ ask() {
     # If the terminal goes away while waiting, the read fails, which
     # counts as no. The same goes for the other questions below.
     read -rp "$question " answer || answer=
-    [[ $answer == [yY]* ]]
+    case $answer in
+    [yY]*) return 0 ;;
+    [dD]*) [[ -n $other ]] && return 2 ;;
+    esac
+    return 1
 }
 
 # Upgrades that ask before each one are skipped when there is no one to
@@ -190,27 +198,34 @@ can_ask_each() {
 
 # Asks to pick one of two choices. Returns 1 or 2 for the one picked, or
 # 0 for neither. With --yes the answer is 1. With no terminal to ask, like
-# when run from cron, the answer is neither.
+# when run from cron, the answer is neither. Given what a third choice, d,
+# does, like "delete it", that one can be picked too, and returns 3.
 pick() {
-    local answer
+    local other=${4-} choices="1/2/N" answer
 
     printf '\n%s ? %s %s\n    1) %s\n    2) %s\n' "$cyan$bold$reverse" "$nocolor" "$1" "$2" "$3"
+    if [[ -n $other ]]; then
+        printf '    d) %s\n' "$other"
+        choices="1/2/d/N"
+    fi
+
     if ((assume_yes)); then
-        echo "    [1/2/N] 1 (--yes)"
+        echo "    [$choices] 1 (--yes)"
         return 1
     fi
 
     if [[ ! -t 0 ]]; then
-        echo "    [1/2/N] n (no terminal to ask, see --yes)"
+        echo "    [$choices] n (no terminal to ask, see --yes)"
         return 0
     fi
 
-    read -rp "    [1/2/N] " answer || answer=
+    read -rp "    [$choices] " answer || answer=
     case $answer in
     1) return 1 ;;
     2) return 2 ;;
-    *) return 0 ;;
+    [dD]*) [[ -n $other ]] && return 3 ;;
     esac
+    return 0
 }
 
 # Runs one step of the update under a heading, and notes how it went and
@@ -1682,7 +1697,8 @@ restore_files() {
 # Asks which upgrade to make to the image, ending each question with
 # `where`. Puts the new tag in the variable named first, or leaves it
 # empty to pull the newer build of the tag we have. Returns 1 if the
-# answer is no.
+# answer is no. Given what a third answer, d, does, like "delete it", that
+# one can be picked too, and returns 2.
 #
 # When there is both an upgrade in the same major (or a rebuild) and a new
 # major version, you pick one. A new major version can break things, so
@@ -1690,7 +1706,7 @@ restore_files() {
 # shellcheck disable=SC2034 # chosen is the caller's variable
 choose_upgrade() {
     local -n chosen=$1
-    local name=$2 action=$3 major=$4 where=$5 small=""
+    local name=$2 action=$3 major=$4 where=$5 other=${6-} small=""
 
     # The newer tag in the same major. A rebuild keeps the tag we have.
     if [[ $action == "tag "* ]]; then
@@ -1699,22 +1715,24 @@ choose_upgrade() {
 
     if [[ -n $action && -n $major ]]; then
         pick "Upgrade $name$where to:" \
-            "${small:-the newer build of ${name##*:}}" "$major, a new major version"
+            "${small:-the newer build of ${name##*:}}" "$major, a new major version" "$other"
         case $? in
         1) chosen=$small ;;
         2) chosen=$major ;;
+        3) return 2 ;;
         *) return 1 ;;
         esac
+    # `|| return` passes on what ask returned: 1 for no, 2 for the third answer
     elif [[ -n $small ]]; then
-        ask "Upgrade $name to $small$where?" || return 1
+        ask "Upgrade $name to $small$where?" "$other" || return
         chosen=$small
     elif [[ $action == pull ]]; then
-        ask "Pull the newer $name$where?" || return 1
+        ask "Pull the newer $name$where?" "$other" || return
     elif ((assume_yes)); then
         echo "Not upgrading $name to $major$where: --yes never says yes to a new major version"
         return 1
     else
-        ask "Upgrade $name to $major, a new major version$where?" || return 1
+        ask "Upgrade $name to $major, a new major version$where?" "$other" || return
         chosen=$major
     fi
 }
@@ -1863,11 +1881,19 @@ compose_run() {
 # Upgrades an image no container uses: pulls the newer one, then removes
 # the old one, since nothing needs it anymore. After a pull under the same
 # tag the old copy is left with no tag, and is removed unless another tag
-# still points to it.
+# still points to it. If you don't need the image anymore, it only deletes
+# it instead.
 upgrade_unused_image() {
     local name=$1 action=$2 major=$3 tag="" old_id new
 
-    choose_upgrade tag "$name" "$action" "$major" " (no container uses it, the old one is removed)" || return 0
+    choose_upgrade tag "$name" "$action" "$major" " (no container uses it, the old one is removed)" "delete it"
+    case $? in
+    1) return 0 ;;
+    2)
+        clean "Deleting $name" docker rmi "$name"
+        return 0
+        ;;
+    esac
 
     old_id=$(docker image inspect --format '{{.Id}}' "$name")
     new=${name%:*}:${tag:-${name##*:}}

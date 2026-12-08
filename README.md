@@ -180,7 +180,9 @@ sudo sysupdate --upgrade-images
 
  ?  Pull the newer debian:bookworm-slim for builder in tools (/opt/tools/compose.yml)? [y/N] y
 
- ?  Upgrade grafana/loki:3.7.8 to 3.7.11 (no container uses it, the old one is removed)? [y/N] y
+ ?  Upgrade grafana/loki:3.7.8 to 3.7.11 (no container uses it, the old one is removed)? [y/N/d to delete it] y
+
+ ?  Upgrade python:3.12-slim-bookworm to 3.13-slim-bookworm (no container uses it, the old one is removed)? [y/N/d to delete it] d
 ```
 
 Each question about Docker Compose services names the compose files they came from, so you know which file is changed. They are upgraded with the same `docker compose` command you would run in that project:
@@ -193,7 +195,7 @@ Containers not started by Docker Compose are skipped, since Docker can't make th
 
 Once the services are upgraded, the image they ran before is removed if no container uses it anymore, so the next run does not offer to upgrade it again. `--revert` pulls it again by its digest. An image with no digest from a registry, like one built on this machine, is kept, since it can't be pulled again.
 
-An image no container uses is upgraded on its own: the newer one is pulled and the old one removed, so you are not left with both.
+An image no container uses is upgraded on its own: the newer one is pulled and the old one removed, so you are not left with both. If you don't need it anymore, answer `d` to only delete it. `--yes` never deletes one.
 
 ## Going back
 
