@@ -510,12 +510,21 @@ show_upgrades() {
         if (length(new) > w3) w3 = length(new)
     }
 
-    function show(group, title,   i, f, arrow, cut) {
+    function show(group, title,   i, j, n, k, order, f, arrow, cut) {
         if (!count[group]) return
         printf "%s%s %d package(s):%s\n", bold, title, count[group], reset
+        # Sorts the rows of the group by name, since apt gives them in the
+        # order it installs them
+        n = 0
         for (i = 1; i <= rows; i++) {
             if (row_group[i] != group) continue
-            split(row[i], f, SUBSEP)
+            k = i
+            for (j = n; j > 0 && row[order[j]] > row[k]; j--) order[j + 1] = order[j]
+            order[j + 1] = k
+            n++
+        }
+        for (i = 1; i <= n; i++) {
+            split(row[order[i]], f, SUBSEP)
             arrow = (f[2] != "" && f[3] != "") ? "→" : " "
             # The part of the new version that stays the same is plain,
             # the part that changes is bold green
