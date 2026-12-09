@@ -299,6 +299,16 @@ Download size: 3.6 MB
 ...
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 52s  ✓ DONE
 
+ ▸ Removing unused packages
+The following packages will be REMOVED:
+  linux-image-6.8.0-40-generic*  linux-modules-6.8.0-40-generic*
+...
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 6s  ✓ DONE
+
+ ▸ Cleaning the package cache
+...
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 1s  ✓ DONE
+
  ▸ Purging leftover config of 3 package(s)
 ...
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 2s  ✓ DONE
