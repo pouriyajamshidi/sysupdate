@@ -297,9 +297,11 @@ Download size: 3.6 MB
  ▸ Upgrading packages
 7 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
 ...
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 52s  ✓ DONE
 
  ▸ Purging leftover config of 3 package(s)
 ...
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 2s  ✓ DONE
 
  SNAPS  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
@@ -317,6 +319,7 @@ Vacuuming done, freed 1.1G of archived journals
 
  ▸ yourname: rustup update
 ...
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 26s  ✓ DONE
 
  SUMMARY  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
