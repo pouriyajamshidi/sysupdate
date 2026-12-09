@@ -7,7 +7,7 @@ set -uo pipefail
 # Bump it with every change that is pushed: the last number for fixes, the
 # middle one for new things, and the first one for changes that break how
 # sysupdate is used, like a removed option
-VERSION=1.6.0
+VERSION=1.7.0
 
 # Where sysupdate is installed from, see the README
 SELF_URL=https://raw.githubusercontent.com/pouriyajamshidi/sysupdate/master/sysupdate.sh
