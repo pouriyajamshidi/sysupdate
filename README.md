@@ -35,6 +35,12 @@ sudo ./sysupdate.sh --all
 
 With no options it only shows the help.
 
+To only see what has a newer version out, like `apt list --upgradable` but for everything sysupdate looks after, with nothing changed:
+
+```bash
+sudo sysupdate --list
+```
+
 You can also make a `cron` job to run it at the time of your liking:
 
 ```cron
@@ -81,6 +87,9 @@ What to run:
                     before each one (never with --yes)
       --revert      put back what the last run changed, asking before
                     each part (see "Going back" in the README)
+  -l, --list        only show what has a newer version out: system
+                    packages, snaps, flatpaks, GitHub tools and Docker
+                    images (nothing is changed)
 
 Settings:
   -u, --user USER   whose toolchains and caches to look after

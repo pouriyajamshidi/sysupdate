@@ -51,6 +51,7 @@ fi
 
 failures=0
 revert_last=0
+list_only=0
 undo_run=""
 update_sysupdate=0
 sections=0
@@ -386,6 +387,9 @@ What to run:
                     before each one (never with --yes)
       --revert      put back what the last run changed, asking before
                     each part (see "Going back" in the README)
+  -l, --list        only show what has a newer version out: system
+                    packages, snaps, flatpaks, GitHub tools and Docker
+                    images (nothing is changed)
 
 Settings:
   -u, --user USER   whose toolchains and caches to look after
@@ -783,6 +787,47 @@ update_system() {
     fi
 }
 
+# Shows the packages that have a newer version out, for --list, and
+# changes nothing. apt's package lists are refreshed first, quietly.
+list_packages() {
+    local out plan status
+
+    if have apt-get; then
+        if ! out=$(apt_update 2>&1); then
+            echo "$out"
+            return 1
+        fi
+        show_upgrades plan
+    elif have dnf || have yum; then
+        # check-update ends with 100 when there are updates
+        "$(rpm_manager)" -q check-update --refresh
+        status=$?
+        if ((status == 0)); then
+            echo "Everything is up to date"
+        fi
+        ((status == 0 || status == 100))
+    elif have pacman; then
+        # checkupdates looks at fresh package lists without touching the
+        # real ones, and ends with 2 when there are no updates. pacman -Qu
+        # only knows the lists from the last sync, and ends with 1.
+        if have checkupdates; then
+            checkupdates
+            status=$?
+        else
+            echo "From the package lists of the last sync, install pacman-contrib for fresh ones:"
+            pacman -Qu
+            status=$(($? == 1 ? 2 : $?))
+        fi
+        if ((status == 2)); then
+            echo "Everything is up to date"
+        fi
+        ((status == 0 || status == 2))
+    else
+        warn "No supported package manager found"
+        return 1
+    fi
+}
+
 remove_disabled_snaps() {
     local name revision
 
@@ -800,6 +845,14 @@ update_snaps() {
 update_flatpaks() {
     step "Updating flatpaks" flatpak update -y
     clean "Removing unused flatpak runtimes" flatpak uninstall --unused -y
+}
+
+# Shows the flatpaks that have a newer version out, for --list
+list_flatpaks() {
+    local out
+
+    out=$(flatpak remote-ls --updates --columns=application,version) || return 1
+    echo "${out:-Everything is up to date}"
 }
 
 user_run() {
@@ -2662,6 +2715,47 @@ run() {
     return $((failures > 0))
 }
 
+# For --list: shows what has a newer version out, like apt list
+# --upgradable, for everything sysupdate can update, and changes nothing
+list_updates() {
+    local started
+    started=$(uptime_seconds)
+
+    header
+
+    section "System packages"
+    list_packages || failures=$((failures + 1))
+
+    if have snap; then
+        section "Snaps"
+        snap refresh --list || failures=$((failures + 1))
+    fi
+
+    if have flatpak; then
+        section "Flatpaks"
+        list_flatpaks || failures=$((failures + 1))
+    fi
+
+    if [[ -f $GITHUB_LIST ]]; then
+        section "GitHub tools"
+        # Tools in the user's home are only found if we know the user
+        if [[ -n $TARGET_USER ]]; then
+            find_user
+        fi
+        check_github_tools
+    fi
+
+    if have docker; then
+        section "Docker images"
+        if docker_running; then
+            check_images
+        fi
+    fi
+
+    finished "$started"
+    return $((failures > 0))
+}
+
 # Makes sure only root can write to the log, and keeps it from growing
 # forever by keeping only the last 100 runs.
 prepare_log() {
@@ -2712,6 +2806,10 @@ main() {
             ;;
         --revert)
             revert_last=1
+            shift
+            ;;
+        -l | --list)
+            list_only=1
             shift
             ;;
         --snaps)
@@ -2798,12 +2896,12 @@ main() {
 
     picked=$((update_sysupdate + update_packages + update_snaps + update_flatpaks + trim_journal + update_toolchains + clean_caches + update_github + clean_docker + check_docker_images + delete_unused_images))
 
-    if ((revert_last && picked)); then
-        echo "--revert runs on its own, with no other things to run" >&2
+    if ((revert_last + list_only + (picked > 0) > 1)); then
+        echo "--revert and --list run on their own, with no other things to run" >&2
         exit 1
     fi
 
-    if ((!revert_last && !picked)); then
+    if ((!revert_last && !list_only && !picked)); then
         echo "Nothing to do, pick what to run" >&2
         usage >&2
         exit 1
@@ -2833,6 +2931,8 @@ main() {
     {
         if ((revert_last)); then
             revert
+        elif ((list_only)); then
+            list_updates
         else
             run
         fi
