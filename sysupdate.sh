@@ -417,12 +417,13 @@ EOF
 }
 
 # apt-get update does not wait for the lock like the other apt-get commands,
-# so if it fails, maybe because the daily apt update is running, try again
+# so if it fails, maybe because the daily apt update is running, try again.
+# Anything given is passed on to apt-get.
 apt_update() {
     local try
 
     for try in 1 2 3; do
-        apt-get update && return 0
+        apt-get update "$@" && return 0
 
         if ((try < 3)); then
             echo "Trying again in 30s"
@@ -788,15 +789,13 @@ update_system() {
 }
 
 # Shows the packages that have a newer version out, for --list, and
-# changes nothing. apt's package lists are refreshed first, quietly.
+# changes nothing. apt's package lists are refreshed first, with a
+# progress bar instead of apt's own lines.
 list_packages() {
-    local out plan status
+    local plan status
 
     if have apt-get; then
-        if ! out=$(apt_update 2>&1); then
-            echo "$out"
-            return 1
-        fi
+        LC_ALL=C apt_update -qq -o APT::Status-Fd=1 2>&1 | apt_progress || return 1
         show_upgrades plan
     elif have dnf || have yum; then
         # check-update ends with 100 when there are updates
@@ -825,6 +824,34 @@ list_packages() {
     else
         warn "No supported package manager found"
         return 1
+    fi
+}
+
+# Turns apt's progress lines, like "dlstatus:7:42.8:Retrieving file 7 of
+# 9", into the progress bar. Other lines, like errors or "Trying again in
+# 30s", are shown as they are, on a line of their own.
+apt_progress() {
+    local line on_bar=0
+
+    while IFS= read -r line; do
+        if [[ $line =~ ^dlstatus:.*file\ ([0-9]+)\ of\ ([0-9]+) ]]; then
+            progress "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "package lists"
+            on_bar=$on_terminal
+            continue
+        fi
+        if [[ $line == dlstatus:* ]]; then
+            continue
+        fi
+
+        if ((on_bar)); then
+            echo
+        fi
+        on_bar=0
+        echo "$line"
+    done
+
+    if ((on_bar)); then
+        printf '\n\n'
     fi
 }
 
