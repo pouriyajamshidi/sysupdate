@@ -976,21 +976,25 @@ clean_user_caches() {
 # it is not named like the repo, then a pattern for the file to download
 # if the right one is not picked. Anything after a # is left out.
 check_github_tools() {
-    local lines line repo command width=0
+    local lines line repo command pattern tools=() width=0
 
     mapfile -t lines < <(sed -E 's/#.*//; /^[[:space:]]*$/d' "$GITHUB_LIST")
 
+    # The command goes first, so the tools can be sorted by it
     for line in "${lines[@]}"; do
-        read -r repo command _ <<<"$line"
+        read -r repo command pattern <<<"$line"
         command=${command:-${repo#*/}}
+        tools+=("$command $repo $pattern")
         if ((${#command} > width)); then
             width=${#command}
         fi
     done
 
-    for line in "${lines[@]}"; do
-        read -r repo command pattern <<<"$line"
-        check_github_tool "$width" "$repo" "${command:-${repo#*/}}" "$pattern"
+    mapfile -t tools < <(printf '%s\n' "${tools[@]}" | grep . | sort)
+
+    for line in "${tools[@]}"; do
+        read -r command repo pattern <<<"$line"
+        check_github_tool "$width" "$repo" "$command" "$pattern"
     done
 }
 
