@@ -1536,7 +1536,7 @@ image_containers() {
 # its own file, so the list still comes out in order. A progress bar
 # counts the checks that are done, since nothing else shows until then.
 check_images() {
-    local images i width=0 results message action major color pinned ref newer
+    local images i width=0 results message action major color pinned ref
 
     mapfile -t images < <(docker images --format '{{.Repository}}:{{.Tag}}' |
         grep -v '<none>' | sort -u)
@@ -1600,10 +1600,8 @@ check_images() {
 
         # An image no container uses, with a newer version of it already
         # here, is only left over, like from an upgrade before, so it is
-        # not worth upgrading
-        if ! image_in_use "${images[i]}" && newer=$(newer_local_tag "${images[i]}" "${images[@]}"); then
-            printf '    %sno container uses it and %s is here, see --unused-images%s\n' "$dim" "$newer" "$nocolor"
-        else
+        # not offered to upgrade. --unused-images offers to delete it.
+        if image_in_use "${images[i]}" || ! newer_local_tag "${images[i]}" "${images[@]}" >/dev/null; then
             image_upgrades+=("${images[i]}|$action|$major")
         fi
     done
