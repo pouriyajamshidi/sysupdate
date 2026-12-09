@@ -262,8 +262,8 @@ step() {
     step_colors+=("$section_color")
     step_freed+=(0)
 
-    # Each step ends with a colored band, like the section titles, so it
-    # is easy to spot where the step's output stops
+    # Each step ends with a line across the screen, so it is easy to spot
+    # where the step's output stops
     if ((failed)); then
         failures=$((failures + 1))
         echo
@@ -271,7 +271,20 @@ step() {
         return 1
     fi
 
-    band "$green" " ✓ DONE " " in $(duration "$took")"
+    step_done "$took"
+}
+
+# Ends a step that went well with a line in the section's color, then how
+# long it took and a green DONE badge at the end, like:
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 52s  ✓ DONE
+step_done() {
+    local rest badge=" ✓ DONE "
+
+    rest=" in $(duration "$1") "
+
+    printf '%s%s%s%s%s%s%s\n' "$section_color" \
+        "$(printf '━%.0s' $(seq $((line_width - ${#rest} - ${#badge}))))" \
+        "$bold" "$rest" "$nocolor$green$bold$reverse" "$badge" "$nocolor"
 }
 
 # Runs a step that cleans something, like step does, and notes how much
