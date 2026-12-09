@@ -795,6 +795,9 @@ list_packages() {
     local plan status
 
     if have apt-get; then
+        # An empty line keeps the bar from running into the section's
+        # heading, which is in the same color
+        ((on_terminal)) && echo
         LC_ALL=C apt_update -qq -o APT::Status-Fd=1 2>&1 | apt_progress || return 1
         show_upgrades plan
     elif have dnf || have yum; then
