@@ -876,6 +876,18 @@ remove_disabled_snaps() {
     done < <(snap list --all | awk '/disabled/ {print $1, $3}')
 }
 
+# Shows the snaps that have a newer version out, for --list, sorted by
+# name under the heading line. With none, snap says so on its own.
+list_snaps() {
+    local out
+
+    out=$(snap refresh --list) || return 1
+    if [[ -n $out ]]; then
+        head -n 1 <<<"$out"
+        tail -n +2 <<<"$out" | sort
+    fi
+}
+
 update_snaps() {
     step "Refreshing snaps" snap refresh
     remove_disabled_snaps
@@ -886,12 +898,12 @@ update_flatpaks() {
     clean "Removing unused flatpak runtimes" flatpak uninstall --unused -y
 }
 
-# Shows the flatpaks that have a newer version out, for --list
+# Shows the flatpaks that have a newer version out, for --list, sorted
 list_flatpaks() {
     local out
 
     out=$(flatpak remote-ls --updates --columns=application,version) || return 1
-    echo "${out:-Everything is up to date}"
+    sort <<<"${out:-Everything is up to date}"
 }
 
 user_run() {
@@ -2771,7 +2783,7 @@ list_updates() {
 
     if have snap; then
         section "Snaps"
-        snap refresh --list || failures=$((failures + 1))
+        list_snaps || failures=$((failures + 1))
     fi
 
     if have flatpak; then
