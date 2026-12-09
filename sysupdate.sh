@@ -1029,7 +1029,9 @@ check_github_tool() {
         mapfile -t release < <(latest_release "$repo")
         latest=${release[0]:-}
 
-        if [[ -z $latest ]]; then
+        if [[ -z $latest ]] && github_limit_reached; then
+            message="could not check: GitHub's hourly limit is used up, try later or see SYSUPDATE_GITHUB_TOKEN"
+        elif [[ -z $latest ]]; then
             message="could not check: no release found for $repo"
         elif ! version_newer "$latest" "$version"; then
             message="up to date ($version)"
@@ -1106,6 +1108,15 @@ latest_release() {
     grep -oE '"tag_name": *"[^"]*"' <<<"$json" | head -n 1 |
         grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1
     grep -oE '"browser_download_url": *"[^"]*"' <<<"$json" | cut -d '"' -f 4
+}
+
+# Says if GitHub stopped answering because the checks for this hour are
+# used up. Asking this does not count as a check.
+github_limit_reached() {
+    local json
+
+    json=$(curl -fsL --max-time 20 -K <(github_auth) https://api.github.com/rate_limit) || return 1
+    [[ ${json//[[:space:]]/} =~ \"rate\":\{[^}]*\"remaining\":0[,}] ]]
 }
 
 # GitHub only answers 60 questions an hour without a token, which a long
