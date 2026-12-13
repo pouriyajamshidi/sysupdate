@@ -12,7 +12,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin${PATH:+:$PATH}
 # Bump it with every change that is pushed: the last number for fixes, the
 # middle one for new things, and the first one for changes that break how
 # sysupdate is used, like a removed option
-VERSION=1.7.0
+VERSION=1.8.0
 
 # Where sysupdate is installed from, see the README
 SELF_URL=https://raw.githubusercontent.com/pouriyajamshidi/sysupdate/master/sysupdate.sh
