@@ -1026,10 +1026,12 @@ check_github_tools() {
 # Prints one line for the tool: its version and if a newer one is out,
 # like the Docker images get. Other copies of it are listed below, since
 # only the first one, the one the user runs, is looked after. A newer
-# release with a file for this machine is noted for upgrade_github_tools.
+# release with a file for this machine is noted for upgrade_github_tools,
+# with apt or dnf if the tool came from them but the release only has a
+# plain file for it.
 check_github_tool() {
     local width=$1 repo=$2 command=$3 pattern=$4 paths path version release latest
-    local url sums message color
+    local kind url sums from="" message color
 
     mapfile -t paths < <(tool_paths "$command")
     path=${paths[0]:-}
@@ -1054,11 +1056,22 @@ check_github_tool() {
                 message+=", a new major version"
             fi
 
-            url=$(printf '%s\n' "${release[@]:1}" | pick_asset "$pattern" "$(package_kind "$path")")
+            kind=$(package_kind "$path")
+            url=$(printf '%s\n' "${release[@]:1}" | pick_asset "$pattern" "$kind")
+            if [[ -z $url && $kind != file ]]; then
+                url=$(printf '%s\n' "${release[@]:1}" | pick_asset "$pattern" file)
+            fi
             sums=$(printf '%s\n' "${release[@]:1}" | checksums_url "$url")
 
+            # A tool from apt or dnf whose release has only a plain file
+            # is not put over the packaged one, but next to it
+            if [[ $kind != file && -n $url && $url != *.$kind ]]; then
+                from=$(package_manager "$kind")
+                message+=" (came from $from, newer release on GitHub)"
+            fi
+
             if [[ -n $url ]]; then
-                github_upgrades+=("$command|$path|$version|$latest|$url|$sums")
+                github_upgrades+=("$command|$path|$version|$latest|$url|$sums|$from")
             else
                 message+=" (no file for this machine, see --help)"
             fi
@@ -1153,6 +1166,15 @@ package_kind() {
     fi
 }
 
+# Prints the package manager that installs the given kind of package
+package_manager() {
+    if [[ $1 == deb ]]; then
+        echo apt
+    else
+        rpm_manager
+    fi
+}
+
 # Picks the file for this machine from the addresses on stdin. With a
 # pattern, it is the first file whose name matches it. Without one, files
 # for other systems or CPUs, checksums and sources are left out, and so
@@ -1221,9 +1243,12 @@ checksums_url() {
 # Offers to upgrade each tool that has a newer release out, asking before
 # each one, so with no one to ask, like when run from cron, it does nothing
 # unless --yes is given. A new major version can break things, so --yes
-# never says yes to it, like with the Docker images.
+# never says yes to it, like with the Docker images. A tool that came from
+# apt or dnf, whose release has no package for it, can be installed in
+# /usr/local/bin, which comes first. --yes never does that, since the tool
+# then comes from somewhere else.
 upgrade_github_tools() {
-    local upgrade command path version latest url sums
+    local upgrade command path version latest url sums from major
 
     if ((${#github_upgrades[@]} == 0)); then
         return 0
@@ -1232,7 +1257,20 @@ upgrade_github_tools() {
     can_ask_each "GitHub tools" || return 0
 
     for upgrade in "${github_upgrades[@]}"; do
-        IFS='|' read -r command path version latest url sums <<<"$upgrade"
+        IFS='|' read -r command path version latest url sums from <<<"$upgrade"
+
+        if [[ -n $from ]]; then
+            major=""
+            same_major "$version" "$latest" || major=", a new major version,"
+            if ((assume_yes)); then
+                echo
+                echo "Not installing $command $latest from GitHub: it came from $from, and --yes never changes that"
+                continue
+            fi
+            ask "$command $version came from $from, a newer release is on GitHub. Install $latest$major in /usr/local/bin? The $from copy stays." || continue
+            step "Installing $command $latest from GitHub" upgrade_github_tool "$command" "/usr/local/bin/$command" "$latest" "$url" "$sums"
+            continue
+        fi
 
         if same_major "$version" "$latest"; then
             ask "Upgrade $command from $version to $latest?" || continue
@@ -1311,7 +1349,8 @@ check_sum() {
 # Takes the program out of the downloaded file, makes sure it runs and
 # says it is the new version, then puts it in place of the old one, with
 # the same owner and permissions. It is moved over the old one, so a copy
-# that is running right now keeps working.
+# that is running right now keeps working. If there is no old one, it is
+# owned by root.
 replace_tool() {
     local dir=$1 file=$2 command=$3 path=$4 latest=$5 new version
 
@@ -1336,8 +1375,13 @@ replace_tool() {
         return 1
     fi
 
-    chown --reference="$path" "$new"
-    chmod --reference="$path" "$new"
+    if [[ -e $path ]]; then
+        chown --reference="$path" "$new"
+        chmod --reference="$path" "$new"
+    else
+        chown root: "$new"
+        chmod 755 "$new"
+    fi
 
     version=$(tool_version "$new")
     if [[ $version != "$latest" ]]; then
@@ -1345,7 +1389,11 @@ replace_tool() {
         return 1
     fi
 
-    save_file "$path" "$command $(tool_version "$path" || echo "(no version)")"
+    if [[ -e $path ]]; then
+        save_file "$path" "$command $(tool_version "$path" || echo "(no version)")"
+    else
+        save_new_file "$path" "$command $latest"
+    fi
     cp -p "$new" "$path.new" && mv -f "$path.new" "$path" || return 1
     echo "Put $command $latest in $path"
 }
@@ -2531,8 +2579,8 @@ revert_transactions() {
     fi
 }
 
-# Asks before putting back each file the run replaced. The ones left are
-# written back to the list.
+# Asks before putting back each file the run replaced, or removing each
+# one it added. The ones left are written back to the list.
 revert_files() {
     local run=$1 lines line path what left=()
 
@@ -2540,7 +2588,14 @@ revert_files() {
     for line in "${lines[@]}"; do
         IFS='|' read -r path what <<<"$line"
 
-        if ask "Put back $what in $path?" &&
+        # A file with no copy was added by the run
+        if [[ ! -e $run/files$path ]]; then
+            if ask "Remove $what in $path, which the run added?" &&
+                step "Removing $what" rm -fv "$path"; then
+                continue
+            fi
+            left+=("$line")
+        elif ask "Put back $what in $path?" &&
             step "Putting back $what" put_back "$run/files$path" "$path"; then
             rm "$run/files$path"
         else
@@ -2625,6 +2680,11 @@ save_file() {
     mkdir -p "$undo_run/files${path%/*}"
     cp -p "$path" "$undo_run/files$path" || return 1
     printf '%s|%s\n' "$path" "$what" >>"$undo_run/files.list"
+}
+
+# Notes a file the run adds, so --revert can remove it
+save_new_file() {
+    printf '%s|%s\n' "$1" "$2" >>"$undo_run/files.list"
 }
 
 # Removes this run's folder if nothing was saved in it, and leaves the
