@@ -4,6 +4,11 @@
 
 set -uo pipefail
 
+# cron gives only /usr/bin:/bin, so tools in /usr/local/bin and the like
+# would not be found. These come first, in the order sudo uses, so a run
+# from cron sees the same tools as one started by hand.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin${PATH:+:$PATH}
+
 # Bump it with every change that is pushed: the last number for fixes, the
 # middle one for new things, and the first one for changes that break how
 # sysupdate is used, like a removed option
