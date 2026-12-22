@@ -784,7 +784,7 @@ upgrade_debs() {
     out=$(mktemp)
     {
         apt_get full-upgrade -y -o APT::Status-Fd=3 3>&4 4>&- 2>&1 |
-            sed -u 's/\r$//; s/.*\r//' | tee -a "$LOG_FILE" "$out" | sed -unE "/$show/p" >&4
+            log_text | tee -a "$LOG_FILE" "$out" | sed -unE "/$show/p" >&4
     } 4>&1 | upgrade_progress "$total" || status=1
 
     if ((status)); then
@@ -3291,6 +3291,16 @@ prepare_log() {
     chmod 644 "$LOG_FILE"
 }
 
+# Makes what is printed fit for the log: no colors or other codes for the
+# terminal, and only the last drawing of a progress bar. A bar goes back to
+# the start of its line with \r, or with \e[1G like choosenim's. dpkg ends
+# its lines with \r\n, so that \r is taken off first. More can be given
+# for sed to do.
+log_text() {
+    sed -u -e 's/\r$//; s/.*\(\r\|\x1b\[1G\)//; s/\x1b\[[0-9;?]*[a-zA-Z]//g' \
+        -e 's/\x1b\][^\x07]*\x07//g; s/\x1b(B//g' "$@"
+}
+
 main() {
     local picked
 
@@ -3444,8 +3454,6 @@ main() {
     # are answered as if run from cron.
     trap '' HUP
 
-    # The log gets no colors, and only the last drawing of a progress bar.
-    # dpkg ends its lines with \r\n, so that \r is taken off first.
     # The Enter typed after an answer is not part of the output, so the log
     # needs a line break before a question that follows another one.
     {
@@ -3456,7 +3464,7 @@ main() {
         else
             run
         fi
-    } 2>&1 | tee --output-error=warn >(sed -u 's/\r$//; s/.*\r//; s/\x1b\[[0-9;]*m//g; s/\x1b(B//g; s/\([]:]\) \( ?  \)/\1\n\2/g' >>"$LOG_FILE")
+    } 2>&1 | tee --output-error=warn >(log_text -e 's/\([]:]\) \( ?  \)/\1\n\2/g' >>"$LOG_FILE")
     exit "${PIPESTATUS[0]}"
 }
 
