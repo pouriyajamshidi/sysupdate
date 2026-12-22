@@ -750,7 +750,7 @@ update_debian() {
         step "Keeping copies of ${#changing[@]} package(s) for --revert" save_debs "${changing[@]}"
     fi
 
-    step "Upgrading packages" apt_get full-upgrade -y
+    step "Upgrading packages" upgrade_debs "$(grep -cE '^(Inst|Remv) ' <<<"$plan")"
     remove_unused "Removing unused packages"
     clean "Cleaning the package cache" apt_get autoclean -y
 
@@ -763,6 +763,81 @@ update_debian() {
     if ((${#residual[@]})); then
         clean "Purging leftover config of ${#residual[@]} package(s)" \
             apt_get purge -y "${residual[@]}"
+    fi
+}
+
+# Upgrades the packages, given how many will change. On a terminal, the
+# hundreds of lines apt prints go only to the log, and a progress bar shows
+# instead, with apt's warnings, errors and totals. If it fails, the last
+# lines are shown too.
+upgrade_debs() {
+    local total=$1 out status=0
+    local show='^([WE]: |Waiting for |Fetched |[0-9]+ upgraded, )'
+
+    if ((!on_terminal || !total)); then
+        apt_get full-upgrade -y
+        return
+    fi
+
+    # apt reports its progress on 3, which goes around the log through 4
+    echo
+    out=$(mktemp)
+    {
+        apt_get full-upgrade -y -o APT::Status-Fd=3 3>&4 4>&- 2>&1 |
+            sed -u 's/\r$//; s/.*\r//' | tee -a "$LOG_FILE" "$out" | sed -unE "/$show/p" >&4
+    } 4>&1 | upgrade_progress "$total" || status=1
+
+    if ((status)); then
+        echo
+        echo "The last lines from apt, the rest is in $LOG_FILE:"
+        tail -n 15 "$out" | sed 's/^/    /'
+    fi
+    rm -f "$out"
+    return "$status"
+}
+
+# Turns apt's progress lines, like "dlstatus:7:42.8:Retrieving file 7 of 9"
+# and "pmstatus:curl:61.5:Unpacking curl (amd64)", into one progress bar for
+# the download and one for the install. apt only says how far it is in
+# percent, so that is turned into a number of packages. It never says 100
+# for the install, so the bar is filled at the end if there was no error.
+# The totals are shown last, and other lines right away.
+upgrade_progress() {
+    local total=$1 line kind="" last="" name on_bar=0 failed=0 totals=()
+    local status='^(dl|pm)status:([^:]*)(:[a-z0-9]+)?:([0-9]+)[.,]?[0-9]*:(.*)$'
+
+    while IFS= read -r line; do
+        if [[ $line =~ $status ]]; then
+            kind=${BASH_REMATCH[1]}
+            name=downloading
+            if [[ $kind == pm ]]; then
+                # Like "Unpacking curl", without the " (amd64)"
+                name=${BASH_REMATCH[5]% (*}
+            fi
+            if ((on_bar)) && [[ $kind != "$last" ]]; then
+                echo
+            fi
+            progress $((BASH_REMATCH[4] * total / 100)) "$total" "$name"
+            last=$kind
+            on_bar=1
+        elif [[ $line == "Fetched "* || $line =~ ^[0-9]+\ upgraded ]]; then
+            totals+=("$line")
+        elif [[ $line != pm*:* && $line != dlstatus:* ]]; then
+            ((on_bar)) && echo
+            on_bar=0
+            echo "$line"
+            if [[ $line == "E: "* ]]; then
+                failed=1
+            fi
+        fi
+    done
+
+    if [[ $last == pm ]] && ((!failed)); then
+        progress "$total" "$total" ""
+    fi
+    ((on_bar)) && printf '\n\n'
+    if ((${#totals[@]})); then
+        printf '%s\n' "${totals[@]}"
     fi
 }
 
