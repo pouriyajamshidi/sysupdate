@@ -81,7 +81,6 @@ undo_run=""
 update_sysupdate=0
 sections=0
 section_color=$cyan
-section_title=""
 user_home=""
 last_line=""
 user_bin=""
@@ -108,14 +107,14 @@ image_upgrades=()
 pulled_images=()
 unused_images=()
 github_upgrades=()
-step_labels=()
-step_seconds=()
-step_failed=()
-step_sections=()
-step_colors=()
-step_freed=()
+steps=0
+# The first one is for problems from before the first part of the run
+part_names=("Getting ready")
+part_seconds=()
+part_changed=()
+part_freed=()
+part_failed=()
 freed_total=0
-changed=()
 declare -A upgraded_images=()
 
 have() {
@@ -129,7 +128,13 @@ warn() {
 # A warning that also counts as a problem, so the run ends as failed
 problem() {
     warn "$1"
+    note_failure "$1"
+}
+
+# Counts a problem, and notes what went wrong for the summary
+note_failure() {
     failures=$((failures + 1))
+    part_failed[sections]+="${part_failed[sections]:+, }$1"
 }
 
 # Prints a line that is this many characters wide, or one made of the given
@@ -149,8 +154,8 @@ section() {
     local colors=("$blue" "$magenta" "$cyan") count=""
 
     section_color=${colors[sections % ${#colors[@]}]}
-    section_title=$1
     sections=$((sections + 1))
+    part_names[sections]=$1
     # The summary comes after the parts of the run, so it is not counted
     if ((${#parts[@]} > 1 && sections <= ${#parts[@]})); then
         count=" $sections/${#parts[@]}"
@@ -406,8 +411,8 @@ pick() {
     return 0
 }
 
-# Runs one step of the update under a heading, and notes how it went and
-# how long it took for the summary at the end
+# Runs one step of the update under a heading, and adds how long it took,
+# and if it failed, to its part of the run for the summary at the end
 step() {
     local label=$1 started failed=0 took
     shift
@@ -421,17 +426,13 @@ step() {
     "$@" || failed=1
     took=$(($(uptime_seconds) - started))
 
-    step_labels+=("$label")
-    step_seconds+=("$took")
-    step_failed+=("$failed")
-    step_sections+=("$section_title")
-    step_colors+=("$section_color")
-    step_freed+=(0)
+    steps=$((steps + 1))
+    part_seconds[sections]=$((${part_seconds[sections]:-0} + took))
 
     # Each step ends with a line across the screen, so it is easy to spot
     # where the step's output stops
     if ((failed)); then
-        failures=$((failures + 1))
+        note_failure "$label failed"
         echo
         band "$red" " ✗ FAILED " " $label"
         return 1
@@ -526,7 +527,7 @@ clean() {
     freed=$(($(free_space) - before))
 
     if ((freed >= 1024 * 1024)); then
-        step_freed[-1]=$freed
+        part_freed[sections]=$((${part_freed[sections]:-0} + freed))
         freed_total=$((freed_total + freed))
     fi
 
@@ -548,136 +549,58 @@ free_space() {
         awk 'NR > 1 && !seen[$1]++ {sum += $2} END {printf "%.0f\n", sum}'
 }
 
-# Lists every step that ran, under the section it was in, with a badge
-# for how it went, a dotted line to how long it took, and how much disk
-# space it freed if it cleaned something. Steps that took no time are dim
-# and the ones that took a minute or more are bold. Then comes a bar with
-# where the time went, and what the run changed, like:
-#    ✓  Upgrading packages ········· 1m 52s
-#    ✓  Removing unused packages ······· 6s  freed 1.2GB
-#
-#   Changed: 130 packages, 1 GitHub tool
+# Shows one line for each part of the run that did something: how it went,
+# how long it took, what it changed, how much disk space it freed and what
+# failed. Parts that took no time are dim, and the ones that took a minute
+# or more are bold. How long each step took is at the end of the step. Like:
+#    ✓  System packages ···· 9m 2s  130 packages, freed 389MB
+#    ✗  Docker ··············· 21s  Removing unused networks failed
 summary() {
-    local i width=0 last="" mark took dots style text
+    local i name took dots mark style notes
 
-    if ((${#step_labels[@]} == 0)); then
+    if ((steps == 0)); then
         return 0
     fi
 
-    for i in "${!step_labels[@]}"; do
-        if ((${#step_labels[i]} > width)); then
-            width=${#step_labels[i]}
-        fi
-    done
-
     section "Summary"
-    for i in "${!step_labels[@]}"; do
-        if [[ ${step_sections[i]} != "$last" ]]; then
-            last=${step_sections[i]}
-            printf '\n  %s%s%s\n' "${step_colors[i]}$bold" "$last" "$nocolor"
+    echo
+    for i in "${!part_names[@]}"; do
+        if [[ -z ${part_seconds[i]:-}${part_failed[i]:-} ]]; then
+            continue
         fi
+        name=${part_names[i]}
+        took=$(duration "${part_seconds[i]:-0}")
+        dots=$(line $((28 - ${#name} - ${#took})) ·)
 
         mark="$green$bold$reverse ✓ $nocolor"
-        if ((step_failed[i])); then
-            mark="$red$bold$reverse ✗ $nocolor"
-        fi
-
         style=""
-        if ((step_seconds[i] == 0 && !step_failed[i])); then
+        if [[ -n ${part_failed[i]:-} ]]; then
+            mark="$red$bold$reverse ✗ $nocolor"
+        elif ((part_seconds[i] == 0)); then
             style=$dim
-        elif ((step_seconds[i] >= 60)); then
+        fi
+        if ((${part_seconds[i]:-0} >= 60)); then
             style=$bold
         fi
 
-        took=$(duration "${step_seconds[i]}")
-        dots=$(printf '·%.0s' $(seq $((width - ${#step_labels[i]} + 9 - ${#took}))))
-        printf '  %s %s %s%s%s %s' "$mark" "$style${step_labels[i]}$nocolor" \
-            "$dim" "$dots" "$nocolor" "$style$took$nocolor"
-
-        if ((step_freed[i])); then
-            printf '  %sfreed %s%s' "$green" "$(size "${step_freed[i]}")" "$nocolor"
+        notes=${part_changed[i]:-}
+        if [[ -n ${part_freed[i]:-} ]]; then
+            notes+="${notes:+, }${green}freed $(size "${part_freed[i]}")$nocolor"
         fi
-        echo
+        if [[ -n ${part_failed[i]:-} ]]; then
+            notes+="${notes:+, }$red${part_failed[i]}$nocolor"
+        fi
+
+        printf '  %s %s %s %s%s\n' "$mark" "$style$name$nocolor" "$dim$dots$nocolor" \
+            "$style$took$nocolor" "${notes:+  $notes}"
     done
-
-    time_bar
-
-    if ((${#changed[@]})); then
-        printf -v text '%s, ' "${changed[@]}"
-        printf '\n  %sChanged:%s %s\n' "$bold" "$nocolor" "${text%, }"
-    fi
 }
 
-# Shows where the time went, as one bar across the screen, where each
-# section is as wide as the time its steps took. The three longest ones get
-# their own color, and the others are one part. Not for a run under a
-# minute, or with only one section. Like:
-# ██████████████████████████████████████████████████████████████████████
-# ■ System packages 9m 2s   ■ Toolchains 1m 15s   ■ the rest 32s
-time_bar() {
-    local -A seconds=()
-    local colors=("$blue" "$cyan" "$magenta" "$dim") blocks=(█ █ █ █)
-    local i total=0 rest name took width used=0 bar="" names="" text line=""
-
-    for i in "${!step_labels[@]}"; do
-        name=${step_sections[i]}
-        seconds[$name]=$((${seconds[$name]:-0} + step_seconds[i]))
-        total=$((total + step_seconds[i]))
-    done
-    if ((total < 60 || ${#seconds[@]} < 2)); then
-        return 0
-    fi
-
-    # With no colors, the parts are told apart by their shade
-    if [[ -z $nocolor ]]; then
-        blocks=(█ ▓ ▒ ░)
-    fi
-
-    i=0
-    rest=$total
-    while IFS='|' read -r took name; do
-        if ((i == 3)); then
-            took=$rest
-            name="the rest"
-        fi
-        if ((took == 0)); then
-            break
-        fi
-        rest=$((rest - took))
-
-        # The last part gets what is left, so the bar is always full
-        width=$((took * line_width / total))
-        if ((rest == 0)); then
-            width=$((line_width - used))
-        fi
-        used=$((used + width))
-        bar+=${colors[i]}$(line "$width" "${blocks[i]}")$nocolor
-
-        # The names go on as many lines as they need
-        text="  $name $(duration "$took")   "
-        if ((${#line} + ${#text} > columns)); then
-            names+=$'\n'
-            line=""
-        fi
-        line+=$text
-        names+="${colors[i]}${blocks[i]/█/■}$nocolor $name $dim$(duration "$took")$nocolor   "
-
-        i=$((i + 1))
-        if ((rest == 0)); then
-            break
-        fi
-    done < <(for name in "${!seconds[@]}"; do echo "${seconds[$name]}|$name"; done | sort -rn)
-
-    printf '\n%s\n%s\n' "$bar" "${names%   }"
-}
-
-# Notes how many of something the run changed, for the end of the summary,
-# like 3 "Docker image"
+# Notes how many of something this part of the run changed, for the
+# summary, like 3 "Docker image"
 note_change() {
-    if (($1 == 1)); then
-        changed+=("1 $2")
-    elif (($1 > 1)); then
-        changed+=("$1 $2s")
+    if (($1 > 0)); then
+        part_changed[sections]+="${part_changed[sections]:+, }$1 $2$( (($1 == 1)) || echo s)"
     fi
 }
 
@@ -1474,7 +1397,7 @@ find_user() {
 }
 
 update_user_tools() {
-    local before=${#step_labels[@]}
+    local before=$steps
 
     update_tool rustup "rustup update" "rustc --version"
     update_tool choosenim "choosenim update self" "choosenim --version"
@@ -1496,7 +1419,7 @@ update_user_tools() {
         update_tool uv "uv self update" "uv --version"
     fi
 
-    if ((${#step_labels[@]} == before)); then
+    if ((steps == before)); then
         echo "No toolchains found for $TARGET_USER"
     fi
 }
@@ -1505,13 +1428,13 @@ update_user_tools() {
 # and uv prune keeps what is still in use. The go module cache and the rest
 # of the uv cache are left alone, so nothing has to be downloaded again.
 clean_user_caches() {
-    local before=${#step_labels[@]}
+    local before=$steps
 
     clean_tool go "go clean -cache"
     clean_tool uv "uv cache prune"
     clean_tool pip "pip cache purge"
 
-    if ((${#step_labels[@]} == before)); then
+    if ((steps == before)); then
         echo "No go, uv or pip found for $TARGET_USER"
     fi
 }
@@ -3461,7 +3384,7 @@ finished() {
     rest=" in $(duration $(($(uptime_seconds) - $1)))"
 
     if ((failures)); then
-        rest+=" with $failures problem(s)"
+        rest+=" with $failures problem$( ((failures == 1)) || echo s)"
     fi
     if ((freed_total)); then
         rest+=", freed $(size "$freed_total")"
