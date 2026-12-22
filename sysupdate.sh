@@ -102,6 +102,12 @@ warn() {
     printf '\n%s ! %s %s%s%s\n' "$yellow$bold$reverse" "$nocolor" "$yellow$bold" "$1" "$nocolor"
 }
 
+# A warning that also counts as a problem, so the run ends as failed
+problem() {
+    warn "$1"
+    failures=$((failures + 1))
+}
+
 rule() {
     printf '%s%s%s\n' "$blue" "$(line "$line_width")" "$nocolor"
 }
@@ -850,8 +856,7 @@ update_system() {
     elif have pacman; then
         update_arch
     else
-        warn "No supported package manager found"
-        failures=$((failures + 1))
+        problem "No supported package manager found"
         return 0
     fi
 
@@ -1000,8 +1005,7 @@ find_user() {
     user_home=$(getent passwd "$TARGET_USER" | cut -d: -f6)
 
     if [[ -z $user_home ]]; then
-        warn "no such user: $TARGET_USER"
-        failures=$((failures + 1))
+        problem "no such user: $TARGET_USER"
         return 1
     fi
 
@@ -1481,8 +1485,7 @@ docker_running() {
         return 0
     fi
 
-    warn "docker is not running"
-    failures=$((failures + 1))
+    problem "docker is not running"
     return 1
 }
 
@@ -2514,8 +2517,7 @@ update_self() {
 
     new=$(mktemp)
     if ! curl -fsSL --max-time 30 -o "$new" "$SELF_URL"; then
-        warn "Could not download sysupdate from $SELF_URL"
-        failures=$((failures + 1))
+        problem "Could not download sysupdate from $SELF_URL"
         rm -f "$new"
         return 1
     fi
@@ -2524,8 +2526,7 @@ update_self() {
     if cmp -s "$new" "$path"; then
         echo "sysupdate is up to date ($VERSION)"
     elif [[ -z $remote ]]; then
-        warn "What $SELF_URL sent is not sysupdate"
-        failures=$((failures + 1))
+        problem "What $SELF_URL sent is not sysupdate"
     elif version_newer "$VERSION" "$remote"; then
         echo "This copy ($VERSION) is newer than the one on GitHub ($remote), so it is kept"
     elif [[ $remote == "$VERSION" ]]; then
