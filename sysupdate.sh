@@ -2058,7 +2058,7 @@ choose_upgrade() {
 # uses it. One built here is kept, since it couldn't be pulled again.
 upgrade_project() {
     local name=$1 action=$2 major=$3 project=$4 services file_list files workdir file
-    local tag="" info digest old_id ran_id
+    local tag="" info digest ran_id
 
     mapfile -t services < <(awk -F '|' -v n="$name" -v p="$project" \
         '$1 == n && $6 == p {print $7}' <<<"$docker_containers" | sort -u)
@@ -2080,13 +2080,9 @@ upgrade_project() {
         return 0
     fi
 
-    # Like nginx@sha256:..., the name the registry knows this image by.
-    # One built here has none, or only one the registry doesn't know.
-    digest=""
-    if from_registry "$name"; then
-        digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$name" 2>/dev/null)
-    fi
-    old_id=$(image_id "$name")
+    # Of the image the services ran, not of the one the tag is on now: the
+    # upgrade of another project may have moved the tag already
+    digest=$(image_digest "$name" "$ran_id")
 
     if ! step "Pulling ${name%:*}:${tag:-${name##*:}} for $project" \
         compose_run "$project" "$workdir" "$file_list" pull "${services[@]}"; then
@@ -2101,7 +2097,7 @@ upgrade_project() {
             info=$(mktemp "$undo_run/docker/XXXXXX")
             printf '%s|%s|%s|%s|%s|%s|%s\n' "$name" "$project" "$workdir" \
                 "$file_list" "${services[*]}" "$digest" "$tag" >"$info"
-            remove_replaced_image "$name" "$old_id"
+            remove_replaced_image "$name" "$ran_id"
         else
             echo "$name was not pulled from a registry, so --revert can't put it back"
         fi
@@ -2119,6 +2115,21 @@ upgrade_project() {
     # get the newer image again
     step "Going back to the old $name for ${services[*]} in $project" \
         compose_run "$project" "$workdir" "$file_list" up -d --pull missing "${services[@]}"
+}
+
+# Prints the name the registry knows the image by, like nginx@sha256:...,
+# given its name and ID. Prints nothing for one built here, since it has no
+# such name, or only one the registry doesn't know.
+#
+# Docker's containerd image store forgets that name once the tag moves to
+# a newer image, but there the ID is the digest.
+image_digest() {
+    local name=$1 id=$2 digest
+
+    if from_registry "$id"; then
+        digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$id" 2>/dev/null)
+        echo "${digest:-${name%:*}@$id}"
+    fi
 }
 
 # Removes the image the services ran before their upgrade, or before
@@ -2363,12 +2374,12 @@ find_unused_images() {
     done
 }
 
-# Succeeds if the image was pulled from a registry
+# Succeeds if the image is here and was pulled from a registry
 from_registry() {
     local pulls
 
     IFS='|' read -r _ pulls _ < <(image_facts "$1")
-    [[ $pulls != 0 ]]
+    [[ ${pulls:-0} != 0 ]]
 }
 
 # Asks before deleting each image no container uses. --yes never deletes
