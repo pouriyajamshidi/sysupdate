@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/sysupdate_logo.svg" alt="sysupdate logo" width="160">
+</p>
+
 # sysupdate
 
 sysupdate is a Bash script that updates your [Linux servers, workstations and IoT devices](#supported-operating-systems) and then cleans up what the update leaves behind: unused packages, orphans, residual configuration files, superseded snap revisions, unused Flatpak runtimes and an ever-growing systemd journal.

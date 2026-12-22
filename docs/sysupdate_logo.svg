@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="shield-grad" x1="512" y1="176" x2="512" y2="850" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00FFFF"/>
+      <stop offset="100%" stop-color="#005FFF"/>
+    </linearGradient>
+
+    <filter id="chevron-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="16" result="blur"/>
+      <feColorMatrix in="blur" type="matrix"
+        values="1 0 0 0 0
+                0 1 0 0 0
+                0 0 1 0 0
+                0 0 0 0.34 0" result="softGlow"/>
+      <feMerge>
+        <feMergeNode in="softGlow"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Very dark navy tile with round corners, like an app icon -->
+  <rect width="1024" height="1024" rx="224" fill="#0B1020"/>
+
+  <!-- Everything on the tile, a bit bigger and centered -->
+  <g transform="translate(512 512) scale(1.15) translate(-512 -510)">
+
+  <!-- Bold shield outline with softly rounded corners -->
+  <path
+    d="M 298 202
+       L 726 202
+       A 62 62 0 0 1 788 264
+       L 788 444
+       C 788 626 680 744 538 812
+       Q 512 824 486 812
+       C 344 744 236 626 236 444
+       L 236 264
+       A 62 62 0 0 1 298 202
+       Z"
+    fill="none"
+    stroke="url(#shield-grad)"
+    stroke-width="52"
+    stroke-linecap="round"
+    stroke-linejoin="round"/>
+
+  <!-- Two identical stacked upward chevrons with a very soft glow -->
+  <g fill="none" stroke="#00FF87" stroke-width="52" stroke-linecap="round" stroke-linejoin="round" filter="url(#chevron-glow)">
+    <path d="M 400 436 L 512 340 L 624 436"/>
+    <path d="M 400 568 L 512 472 L 624 568"/>
+  </g>
+
+  <!-- Short horizontal cursor bar -->
+  <line x1="448" y1="666" x2="576" y2="666"
+    stroke="#00FF87"
+    stroke-width="52"
+    stroke-linecap="round"/>
+
+  </g>
+</svg>
