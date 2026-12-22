@@ -1436,9 +1436,25 @@ prune_docker() {
         clean "Trimming the build cache" docker builder prune -f
     fi
 
-    if ((clean_docker_volumes)) && ask "Remove unused anonymous volumes?"; then
+    if ((clean_docker_volumes)) && keeps_named_volumes && ask "Remove unused anonymous volumes?"; then
         clean "Removing unused anonymous volumes" docker volume prune -f
     fi
+}
+
+# Docker older than 23.0, which is API 1.42, also deletes named volumes
+# with "docker volume prune", so there it is skipped. The API version is
+# the one the client and the server agreed on, so an old one on either
+# side counts.
+keeps_named_volumes() {
+    local api
+
+    api=$(docker version --format '{{.Client.APIVersion}}' 2>/dev/null)
+    if [[ -n $api ]] && ! version_newer 1.42 "$api"; then
+        return 0
+    fi
+
+    warn "Not removing unused volumes: Docker older than 23.0 would delete named ones too"
+    return 1
 }
 
 # Splits an image name like ghcr.io/owner/app:1.2 into image_registry,
