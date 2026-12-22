@@ -1063,6 +1063,7 @@ clean_user_caches() {
 # tools are checked at the same time.
 check_github_tools() {
     local lines line repo command pattern tools=() width=0 results i upgrade message color
+    local messages=()
 
     mapfile -t lines < <(sed -E 's/#.*//; /^[[:space:]]*$/d' "$GITHUB_LIST")
 
@@ -1084,6 +1085,9 @@ check_github_tools() {
     # Each answer is the upgrade to note, if any, then the line to show,
     # then the other copies of the tool
     for i in "${!tools[@]}"; do
+        messages+=("$(sed -n 2p "$results/$i")")
+    done
+    for i in $(newer_first "${messages[@]}"); do
         {
             read -r upgrade
             read -r message
@@ -1097,6 +1101,8 @@ check_github_tools() {
         } <"$results/$i"
     done
     rm -rf "$results"
+
+    show_counts "${messages[@]}"
 }
 
 # Checks one tool, given as its command, repo and pattern. The first line
@@ -1809,7 +1815,7 @@ image_containers() {
 # containers use them. Nothing is pulled here: it only notes the upgrades
 # it found, for upgrade_images to offer with --upgrade-images.
 check_images() {
-    local images i width=0 results message action major color pinned ref
+    local images i width=0 results message action major color pinned ref messages=()
 
     mapfile -t images < <(docker images --format '{{.Repository}}:{{.Tag}}' |
         grep -v '<none>' | sort -u)
@@ -1817,6 +1823,7 @@ check_images() {
 
     at_once 8 "$results" check_image "${images[@]}"
     for i in "${!images[@]}"; do
+        messages+=("$(sed -n 1p "$results/$i")")
         if ((${#images[i]} > width)); then
             width=${#images[i]}
         fi
@@ -1838,7 +1845,7 @@ check_images() {
 
     # Each answer is a line to show, then what an upgrade in the same major
     # would do and the new major, if any, which upgrade_images picks up later
-    for i in "${!images[@]}"; do
+    for i in $(newer_first "${messages[@]}"); do
         message="" action="" major=""
         { read -r message; read -r action; read -r major; } <"$results/$i"
 
@@ -1864,6 +1871,8 @@ check_images() {
     done
 
     rm -rf "$results"
+
+    show_counts "${messages[@]}"
 }
 
 # Prints the newest tag of the image's repository on this machine that is
@@ -1885,15 +1894,56 @@ newer_local_tag() {
     [[ -n $newest ]] && echo "$newest"
 }
 
-# The color of a line about a GitHub tool or a Docker image: green when
-# it is up to date, dim when it could not be checked, and yellow when a
-# newer one is out
-message_color() {
+# Puts the lines about GitHub tools or Docker images in the order to show
+# them, by what message_rank says, and prints their numbers, from 0
+newer_first() {
+    local messages=("$@") i
+
+    for i in "${!messages[@]}"; do
+        echo "$(message_rank "${messages[i]}") $i"
+    done | sort -n -k 1,1 -k 2,2 | cut -d ' ' -f 2
+}
+
+# Ends a list of GitHub tools or Docker images with how many there are of
+# each kind, like "4 newer, 1 could not be checked, 2 up to date"
+show_counts() {
+    local names=("" "newer" "could not be checked" "up to date")
+    local counts=(0 0 0 0) message rank text=""
+
+    for message in "$@"; do
+        rank=$(message_rank "$message")
+        counts[rank]=$((counts[rank] + 1))
+    done
+
+    for rank in 1 2 3; do
+        if ((counts[rank])); then
+            text+="${text:+, }$(rank_color "$rank")${counts[rank]} ${names[rank]}$nocolor"
+        fi
+    done
+    if [[ -n $text ]]; then
+        printf '\n%s\n' "$text"
+    fi
+}
+
+# What a line about a GitHub tool or a Docker image says: 1 when a newer
+# one is out, 2 when it could not be checked and 3 when it is up to date
+message_rank() {
     case $1 in
-    "up to date"*) echo "$green" ;;
-    "could not check"* | "not installed") echo "$dim" ;;
-    *) echo "$yellow" ;;
+    "up to date"*) echo 3 ;;
+    "could not check"* | "not installed") echo 2 ;;
+    *) echo 1 ;;
     esac
+}
+
+# The color of such a line: yellow, dim or green
+message_color() {
+    rank_color "$(message_rank "$1")"
+}
+
+rank_color() {
+    local colors=("" "$yellow" "$dim" "$green")
+
+    echo "${colors[$1]}"
 }
 
 # In a line like "12.1.0 → 12.3.2 (13.0.1 also out)" or "1.2.0 → 2.0.0, a

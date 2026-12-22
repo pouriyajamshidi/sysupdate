@@ -129,11 +129,13 @@ gohugoio/hugo         hugo   ^hugo_extended_.*_linux-amd64\.tar\.gz$
 ```
 
 ```text
-lazygit  up to date (0.67.0)
-hwatch   up to date (0.4.2)
 btop     1.4.7 → 1.4.8
-rg       not installed
 hugo     0.169.0 → 0.171.1
+rg       not installed
+hwatch   up to date (0.4.2)
+lazygit  up to date (0.67.0)
+
+2 newer, 1 could not be checked, 2 up to date
 
  ?  Upgrade btop from 1.4.7 to 1.4.8? [y/N] y
 ```
@@ -166,12 +168,14 @@ sudo sysupdate --images
 curlimages/curl:8.22.0     8.22.0 → 8.23.0
 grafana/grafana:12.1.0     12.1.0 → 12.3.2 (13.0.1 also out)
     grafana (running)
-golang:1.27.4              up to date
 debian:bookworm-slim       newer image out under the same tag
     builder (exited, uses an older copy: recreate it)
 myapp:latest               could not check
+golang:1.27.4              up to date
 redis@sha256:4c1a3e5d9f07  pinned by digest, not checked
     cache (running)
+
+3 newer, 1 could not be checked, 1 up to date
 ```
 
 The registry comes from the image name, so Docker Hub, `ghcr.io`, `quay.io`, `lscr.io`, `gcr.io`, `registry.k8s.io` and any other registry that lets anyone read public images all work. A tag is only compared with tags of the same shape, so `1.27.4-alpine3.24` is never told to move to a Debian based tag. Only the version a tag starts with counts as newer: `nvidia/cuda:12.4.1-runtime-ubuntu22.04` moves to a newer CUDA and keeps `ubuntu22.04` when that tag is out, and the same CUDA on a newer Ubuntu is not an upgrade. Some tags hold a second version, like netbox's `v4.1-3.0.2`, which is netbox 4.1 in version 3.0.2 of its image. Both versions count there, so a fix of the image alone, like `v4.5-3.4.0` to `v4.5-3.4.2`, is offered too. A new first number in either one counts as a new major version, so `v4.7-5.1.2` is offered as one. An Ubuntu LTS image, like `ubuntu:24.04`, is only compared with other LTS releases, so it is never told to move to `24.10`. When a new major version is out, you see both the newest in your current major and the newest overall. Tags that are not a version, like `latest`, `bookworm-slim` or `3-slim`, are checked by comparing your image with the one the registry has under that tag. The same is done for a version tag that is already the newest in its major version, which catches rebuilds of that version, like the security fixes `ubuntu:24.04` gets, even when a new major version is out. A tag that is a build of a branch at one commit, like grafana/loki's `main-9e3d262`, is checked the same way and marked as a development build, since no version tag holds that same image. Images you built yourself, or that need a password to read, show as "could not check". Containers pinned to an image by its digest, like `redis@sha256:...`, are listed at the end but not checked: a digest names one exact image, so there is never a newer one under it.
