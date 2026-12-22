@@ -735,10 +735,10 @@ apt_get() {
 # Shows what the upgrade will do before it starts, like nala: a table of
 # the packages with their old and new versions and download size. apt
 # lists them in a dry run, and --print-uris gives the size of each file
-# it still has to download. Packages that fix a security problem come
-# first, with a red dot. The dry run is put in the variable named
-# first, so update_debian can use it again instead of asking apt a second
-# time. It is left empty if apt can't do the dry run.
+# it still has to download. Packages that fix a security problem get a
+# red dot. The dry run is put in the variable named first, so
+# update_debian can use it again instead of asking apt a second time. It
+# is left empty if apt can't do the dry run.
 show_upgrades() {
     local -n dry_run=$1
     local out files
@@ -791,12 +791,10 @@ show_upgrades() {
     in_kept && /^  / { for (i = 1; i <= NF; i++) kept = kept " " $i; kept_count += NF; next }
     { in_kept = 0 }
 
-    # A row starts with 0 for a security fix and 1 for the others, so they
-    # are sorted first
     function add(group, name, old, new, size, security) {
         rows++
         row_group[rows] = group
-        row[rows] = !security SUBSEP name SUBSEP old SUBSEP new SUBSEP size
+        row[rows] = name SUBSEP old SUBSEP new SUBSEP size SUBSEP security
         count[group]++
         fixes[group] += security
         if (length(name) > w1) w1 = length(name)
@@ -821,14 +819,14 @@ show_upgrades() {
         }
         for (i = 1; i <= n; i++) {
             split(row[order[i]], f, SUBSEP)
-            dot = (f[1] == 0) ? red bold "●" reset : " "
-            arrow = (f[3] != "" && f[4] != "") ? "→" : " "
+            dot = (f[5] == 1) ? red bold "●" reset : " "
+            arrow = (f[2] != "" && f[3] != "") ? "→" : " "
             # The part of the new version that stays the same is plain,
             # the part that changes is bold green
-            cut = changed_from(f[3], f[4])
-            printf "%s %-*s  %-*s %s%s%s %s%s%s%s%*s  %8s\n", dot, w1, f[2], w2, f[3],
-                dim, arrow, reset, substr(f[4], 1, cut - 1), green bold,
-                substr(f[4], cut), reset, w3 - length(f[4]), "", f[5]
+            cut = changed_from(f[2], f[3])
+            printf "%s %-*s  %-*s %s%s%s %s%s%s%s%*s  %8s\n", dot, w1, f[1], w2, f[2],
+                dim, arrow, reset, substr(f[3], 1, cut - 1), green bold,
+                substr(f[3], cut), reset, w3 - length(f[3]), "", f[4]
         }
         print ""
     }
