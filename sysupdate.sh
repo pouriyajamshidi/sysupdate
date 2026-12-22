@@ -2327,9 +2327,13 @@ find_unused_images() {
         skip=("${image_upgrades[@]%%|*}" "${pulled_images[@]}")
     fi
 
-    # Each image as its name, its ID, and how big and old it is
+    # Each image as its name, its ID, and how big and old it is. Some are
+    # built with a made up date, like 1970, so that the same files always
+    # give the same image. No real one is 20 years old, so the age is left
+    # out then.
     mapfile -t images < <(docker images --no-trunc \
         --format '{{.Repository}}:{{.Tag}}|{{.ID}}|{{.Size}}, made {{.CreatedSince}}' |
+        sed -E 's/, made (([2-9][0-9]|[0-9]{3,}) years ago|N\/A)$//' |
         grep -v '<none>' | sort -u -t '|' -k 1,1)
 
     mapfile -t ids < <(printf '%s\n' "${images[@]}" | cut -d '|' -f 2)
