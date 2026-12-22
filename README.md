@@ -277,6 +277,8 @@ If a reboot is required afterwards, it says so and asks when to reboot. Pick now
 
 ## What a run looks like
 
+Each part ends its line with how far the run is, like `2/4`. That also shows in the title of the terminal's tab, so you can look at something else in the meantime.
+
 ```text
 ╭────────────────────────────────────────────────────────────────────╮
 │ sysupdate 1.8.0 on myserver                       2026-09-12 04:00 │
@@ -284,7 +286,7 @@ If a reboot is required afterwards, it says so and asks when to reboot. Pick now
 │ last run 7 days ago, all went well                                 │
 ╰────────────────────────────────────────────────────────────────────╯
 
- SYSTEM PACKAGES  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ SYSTEM PACKAGES  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/4
 
  ▸ Refreshing package lists
 Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease
@@ -323,19 +325,19 @@ The following packages will be REMOVED:
 ...
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 2s  ✓ DONE
 
- SNAPS  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ SNAPS  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2/4
 
  ▸ Removing snap core22 revision 1033
 core22 revision 1033 removed
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 3s  ✓ DONE
 
- JOURNAL  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ JOURNAL  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3/4
 
  ▸ Trimming the journal to 14d
 Vacuuming done, freed 1.1G of archived journals
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 1s  ✓ DONE
 
- TOOLCHAINS  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ TOOLCHAINS  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4/4
 
  ▸ yourname: rustup update
 rustc 1.89.0 → 1.90.0

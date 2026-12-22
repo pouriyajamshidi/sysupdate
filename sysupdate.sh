@@ -63,7 +63,15 @@ else
     bold="" dim="" red="" green="" yellow="" blue="" magenta="" cyan="" reverse="" nocolor=""
 fi
 
+# The title of the terminal's tab can be set, except on the plain console
+if ((on_terminal)) && [[ ${TERM:-dumb} != dumb && $TERM != linux ]]; then
+    has_tab_title=1
+else
+    has_tab_title=0
+fi
+
 failures=0
+parts=()
 question_number=""
 no_gap=0
 revert_last=0
@@ -134,15 +142,23 @@ line() {
 
 # Starts a new part of the run with its title in a colored band, so it is
 # easy to see where each part begins. Each part gets the next color, and
-# the steps in it use that color too.
+# the steps in it use that color too. The line ends with how far the run
+# is, like 2/9, which also shows in the title of the terminal's tab.
 section() {
-    local colors=("$blue" "$magenta" "$cyan")
+    local colors=("$blue" "$magenta" "$cyan") count=""
 
     section_color=${colors[sections % ${#colors[@]}]}
     section_title=$1
     sections=$((sections + 1))
+    # The summary comes after the parts of the run, so it is not counted
+    if ((${#parts[@]} > 1 && sections <= ${#parts[@]})); then
+        count=" $sections/${#parts[@]}"
+    fi
+    if ((has_tab_title)); then
+        printf '\e]0;sysupdate%s: %s\a' "$count" "$1"
+    fi
     echo
-    band "$section_color" " ${1^^} "
+    band "$section_color" " ${1^^} " "" "$count"
 }
 
 # Prints a line that is this many characters wide, in the given color. The
@@ -171,14 +187,16 @@ fade() {
 }
 
 # Prints the text in a colored band, then the rest of the text, if any,
-# and a line of the same color across the screen, like:
-#  SNAPS  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# and a line of the same color across the screen, with the last text, if
+# any, at its end, like:
+#  SNAPS  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3/9
 band() {
-    local color=$1 text=$2 rest=${3:-}
+    local color=$1 text=$2 rest=${3:-} end=${4:-}
 
-    printf '%s%s%s%s%s%s %s\n' "$color$bold$reverse" "$text" "$nocolor" \
+    printf '%s%s%s%s%s%s %s%s%s%s\n' "$color$bold$reverse" "$text" "$nocolor" \
         "$color$bold" "$rest" "$nocolor" \
-        "$(fade "$color" $((line_width - 1 - ${#text} - ${#rest})))"
+        "$(fade "$color" $((line_width - 1 - ${#text} - ${#rest} - ${#end})))" \
+        "$bold" "$end" "$nocolor"
 }
 
 # Turns bytes into something like 512B, 4.0KB or 1.2GB
@@ -3312,95 +3330,29 @@ finished() {
 }
 
 run() {
-    local started
+    local started part
     started=$(uptime_seconds)
 
     header
     prepare_undo
 
-    if ((update_sysupdate)); then
-        section "sysupdate"
-        update_self
-    fi
-
-    if ((update_packages)); then
-        section "System packages"
-        count_changes package update_system
-    fi
-
-    if ((update_snaps)) && have snap; then
-        section "Snaps"
-        count_changes snap update_snaps
-    fi
-
-    if ((update_flatpaks)) && have flatpak; then
-        section "Flatpaks"
-        count_changes flatpak update_flatpaks
-    fi
-
-    if ((trim_journal)) && have journalctl; then
-        section "Journal"
-        clean "Trimming the journal to $JOURNAL_KEEP" \
-            journalctl --vacuum-time="$JOURNAL_KEEP"
-    fi
-
+    # Which parts there are to run is found out first, so each one can say
+    # how far the run is
+    ((update_sysupdate)) && parts+=(self_part)
+    ((update_packages)) && parts+=(packages_part)
+    ((update_snaps)) && have snap && parts+=(snaps_part)
+    ((update_flatpaks)) && have flatpak && parts+=(flatpaks_part)
+    ((trim_journal)) && have journalctl && parts+=(journal_part)
     if ((update_toolchains || clean_caches)) && find_user; then
-        if ((update_toolchains)); then
-            section "Toolchains"
-            update_user_tools
-        fi
-
-        if ((clean_caches)); then
-            section "Caches"
-            clean_user_caches
-        fi
+        ((update_toolchains)) && parts+=(toolchains_part)
+        ((clean_caches)) && parts+=(caches_part)
     fi
+    ((update_github)) && parts+=(github_part)
+    ((clean_docker || check_docker_images || delete_unused_images)) && have docker && parts+=(docker_part)
 
-    if ((update_github)); then
-        section "GitHub tools"
-
-        # Tools in the user's home are only found if we know the user
-        if [[ -n $TARGET_USER && -z $user_bin ]]; then
-            find_user
-        fi
-
-        if [[ -f $GITHUB_LIST ]]; then
-            step "Looking for newer GitHub releases" check_github_tools
-            upgrade_github_tools
-        else
-            echo "No list of tools at $GITHUB_LIST, see --help"
-        fi
-    fi
-
-    if ((clean_docker || check_docker_images || delete_unused_images)) && have docker; then
-        section "Docker"
-
-        if docker_running; then
-            if ((clean_docker)); then
-                prune_docker
-            fi
-
-            if ((check_docker_images)); then
-                step "Looking for newer Docker images" check_images
-            fi
-
-            if ((upgrade_docker_images)); then
-                upgrade_images
-            fi
-
-            if ((delete_unused_images)); then
-                step "Looking for images no container uses" find_unused_images
-                remove_unused_images
-            fi
-
-            # Upgrades that pull a newer image under the same tag leave the
-            # old one behind with no tag. The prune above ran too early to
-            # catch it, so if it was allowed, do it again.
-            if ((prune_images)) && [[ -n $(docker images -qf dangling=true) ]]; then
-                clean "Removing images the upgrades left behind" docker image prune -f
-            fi
-        fi
-    fi
+    for part in "${parts[@]}"; do
+        "$part"
+    done
 
     finish_undo
     summary
@@ -3421,45 +3373,138 @@ run() {
     return $((failures > 0))
 }
 
+self_part() {
+    section "sysupdate"
+    update_self
+}
+
+packages_part() {
+    section "System packages"
+    count_changes package update_system
+}
+
+snaps_part() {
+    section "Snaps"
+    count_changes snap update_snaps
+}
+
+flatpaks_part() {
+    section "Flatpaks"
+    count_changes flatpak update_flatpaks
+}
+
+journal_part() {
+    section "Journal"
+    clean "Trimming the journal to $JOURNAL_KEEP" \
+        journalctl --vacuum-time="$JOURNAL_KEEP"
+}
+
+toolchains_part() {
+    section "Toolchains"
+    update_user_tools
+}
+
+caches_part() {
+    section "Caches"
+    clean_user_caches
+}
+
+github_part() {
+    section "GitHub tools"
+
+    # Tools in the user's home are only found if we know the user
+    if [[ -n $TARGET_USER && -z $user_bin ]]; then
+        find_user
+    fi
+
+    if [[ -f $GITHUB_LIST ]]; then
+        step "Looking for newer GitHub releases" check_github_tools
+        upgrade_github_tools
+    else
+        echo "No list of tools at $GITHUB_LIST, see --help"
+    fi
+}
+
+docker_part() {
+    section "Docker"
+    docker_running || return
+
+    if ((clean_docker)); then
+        prune_docker
+    fi
+
+    if ((check_docker_images)); then
+        step "Looking for newer Docker images" check_images
+    fi
+
+    if ((upgrade_docker_images)); then
+        upgrade_images
+    fi
+
+    if ((delete_unused_images)); then
+        step "Looking for images no container uses" find_unused_images
+        remove_unused_images
+    fi
+
+    # Upgrades that pull a newer image under the same tag leave the
+    # old one behind with no tag. The prune above ran too early to
+    # catch it, so if it was allowed, do it again.
+    if ((prune_images)) && [[ -n $(docker images -qf dangling=true) ]]; then
+        clean "Removing images the upgrades left behind" docker image prune -f
+    fi
+}
+
 # For --list: shows what has a newer version out, like apt list
 # --upgradable, for everything sysupdate can update, and changes nothing
 list_updates() {
-    local started
+    local started part
     started=$(uptime_seconds)
 
     header
 
-    section "System packages"
-    list_packages || failures=$((failures + 1))
+    parts=(list_packages_part)
+    have snap && parts+=(list_snaps_part)
+    have flatpak && parts+=(list_flatpaks_part)
+    [[ -f $GITHUB_LIST ]] && parts+=(list_github_part)
+    have docker && parts+=(list_docker_part)
 
-    if have snap; then
-        section "Snaps"
-        list_snaps || failures=$((failures + 1))
-    fi
-
-    if have flatpak; then
-        section "Flatpaks"
-        list_flatpaks || failures=$((failures + 1))
-    fi
-
-    if [[ -f $GITHUB_LIST ]]; then
-        section "GitHub tools"
-        # Tools in the user's home are only found if we know the user
-        if [[ -n $TARGET_USER ]]; then
-            find_user
-        fi
-        check_github_tools
-    fi
-
-    if have docker; then
-        section "Docker images"
-        if docker_running; then
-            check_images
-        fi
-    fi
+    for part in "${parts[@]}"; do
+        "$part"
+    done
 
     finished "$started"
     return $((failures > 0))
+}
+
+list_packages_part() {
+    section "System packages"
+    list_packages || failures=$((failures + 1))
+}
+
+list_snaps_part() {
+    section "Snaps"
+    list_snaps || failures=$((failures + 1))
+}
+
+list_flatpaks_part() {
+    section "Flatpaks"
+    list_flatpaks || failures=$((failures + 1))
+}
+
+list_github_part() {
+    section "GitHub tools"
+    # Tools in the user's home are only found if we know the user
+    if [[ -n $TARGET_USER ]]; then
+        find_user
+    fi
+    check_github_tools
+}
+
+list_docker_part() {
+    section "Docker images"
+    if docker_running; then
+        check_images
+    fi
 }
 
 # Makes sure only root can write to the log, and keeps it from growing
@@ -3671,6 +3716,13 @@ main() {
     # it can't write to the screen anymore. With no terminal, questions
     # are answered as if run from cron.
     trap '' HUP
+
+    # The title the terminal's tab had is saved, and put back at the end,
+    # also after Ctrl-C
+    if ((has_tab_title)); then
+        printf '\e[22;0t'
+        trap 'printf "\e[23;0t" 2>/dev/null' EXIT
+    fi
 
     # The Enter typed after an answer is not part of the output, so the log
     # needs a line break before a question that follows another one.
