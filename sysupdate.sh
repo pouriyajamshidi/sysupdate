@@ -55,6 +55,8 @@ else
 fi
 
 failures=0
+question_number=""
+no_gap=0
 revert_last=0
 list_only=0
 undo_run=""
@@ -178,13 +180,13 @@ same_major() {
 # Asks a yes or no question. With --yes the answer is always yes. With no
 # terminal to ask, like when run from cron, the answer is no. Given what a
 # third answer, d, does, like "delete it", that one can be picked too, and
-# returns 2.
+# returns 2. What d does has to be said before the question.
 ask() {
     local other=${2-} question answer
 
-    question="$cyan$bold$reverse ? $nocolor $1 [y/N${other:+/d to $other}]"
+    question="$(question_mark) $1 [y/N${other:+/d}]"
 
-    echo
+    question_gap
     if ((assume_yes)); then
         echo "$question y (--yes)"
         return 0
@@ -209,6 +211,22 @@ ask() {
     return 1
 }
 
+# The badge a question starts with, then its number if it is one of many,
+# like " ?  2/12". A loop that asks sets question_number to that.
+question_mark() {
+    printf '%s ? %s%s' "$cyan$bold$reverse" "$nocolor" "${question_number:+ $dim$question_number$nocolor}"
+}
+
+# Puts an empty line above a question, but not between numbered ones that
+# follow each other, so they read as one list. A loop that asks makes its
+# own no_gap, and step sets it back to 0, since its output comes between.
+question_gap() {
+    ((no_gap)) || echo
+    if [[ -n $question_number ]]; then
+        no_gap=1
+    fi
+}
+
 # Upgrades that ask before each one are skipped when there is no one to
 # ask, like when run from cron, unless --yes is given. Says so if they are.
 can_ask_each() {
@@ -227,7 +245,8 @@ can_ask_each() {
 pick() {
     local other=${4-} choices="1/2/N" question answer
 
-    printf '\n%s ? %s %s\n    1) %s\n    2) %s\n' "$cyan$bold$reverse" "$nocolor" "$1" "$2" "$3"
+    question_gap
+    printf '%s %s\n    1) %s\n    2) %s\n' "$(question_mark)" "$1" "$2" "$3"
     if [[ -n $other ]]; then
         printf '    d) %s\n' "$other"
         choices="1/2/d/N"
@@ -262,6 +281,7 @@ pick() {
 step() {
     local label=$1 started failed=0 took
     shift
+    no_gap=0
     started=$(uptime_seconds)
 
     # The heading is in a colored band, like the section titles but with
@@ -1332,6 +1352,7 @@ checksums_url() {
 # then comes from somewhere else.
 upgrade_github_tools() {
     local upgrade command path version latest url sums from major
+    local i=0 question_number no_gap=0
 
     if ((${#github_upgrades[@]} == 0)); then
         return 0
@@ -1341,6 +1362,8 @@ upgrade_github_tools() {
 
     for upgrade in "${github_upgrades[@]}"; do
         IFS='|' read -r command path version latest url sums from <<<"$upgrade"
+        i=$((i + 1))
+        question_number=$i/${#github_upgrades[@]}
 
         if [[ -n $from ]]; then
             major=""
@@ -2287,43 +2310,14 @@ compose_run() {
     docker compose --progress plain -p "$project" --project-directory "$workdir" "${args[@]}" "${@:4}"
 }
 
-# Upgrades an image no container uses: pulls the newer one, then removes
-# the old one, since nothing needs it anymore. After a pull under the same
-# tag the old copy is left with no tag, and is removed unless another tag
-# still points to it. If you don't need the image anymore, it only deletes
-# it instead.
-upgrade_unused_image() {
-    local name=$1 action=$2 major=$3 tag="" old_id new
-
-    choose_upgrade tag "$name" "$action" "$major" " (no container uses it, the old one is removed)" "delete it"
-    case $? in
-    1) return 0 ;;
-    2)
-        clean "Deleting $name" docker rmi "$name"
-        return 0
-        ;;
-    esac
-
-    old_id=$(image_id "$name")
-    new=${name%:*}:${tag:-${name##*:}}
-
-    step "Pulling $new" docker pull "$new" || return 0
-    pulled_images+=("$new")
-
-    if [[ -n $tag ]]; then
-        clean "Removing $name" docker rmi "$name"
-    elif [[ $(docker image inspect --format '{{len .RepoTags}}' "$old_id" 2>/dev/null) == 0 ]]; then
-        clean "Removing the old copy of $name" docker rmi "$old_id"
-    fi
-}
-
 # Offers to upgrade what uses the images that have a newer version out.
 # Only Docker Compose services are upgraded: a container started by hand
 # can't be made again with the same options. Images no container uses are
-# upgraded on their own. It asks before each one, so with no one to ask,
-# like when run from cron, it does nothing unless --yes is given.
+# upgraded on their own, after the services. It asks before each one, so
+# with no one to ask, like when run from cron, it does nothing unless --yes
+# is given.
 upgrade_images() {
-    local upgrade name action major projects project skipped container id
+    local upgrade name action major projects project skipped container unused=()
 
     if ((${#image_upgrades[@]} == 0)); then
         return 0
@@ -2350,20 +2344,76 @@ upgrade_images() {
             upgrade_project "$name" "$action" "$major" "$project"
         done
 
-        if ((${#skipped[@]} + ${#projects[@]} > 0)); then
-            continue
+        if ((${#skipped[@]} + ${#projects[@]} == 0)); then
+            unused+=("$upgrade")
         fi
+    done
 
+    upgrade_unused_images "${unused[@]}"
+}
+
+# Offers to upgrade the images no container uses, given the way they are
+# in image_upgrades
+upgrade_unused_images() {
+    local upgrade name action major container id left=()
+    local i=0 question_number no_gap=1
+
+    docker_containers=$(list_containers)
+    for upgrade in "$@"; do
         # A container can use the image under another name, like when its
         # compose file pins it by digest, so check its ID too
+        name=${upgrade%%|*}
         id=$(image_id "$name")
         container=$(awk -F '|' -v id="$id" '$2 == id {print $3}' <<<"$docker_containers" | head -n 1)
         if [[ -n $container ]]; then
             echo "Skipping $name: $container uses it under another name, like its digest"
         else
-            upgrade_unused_image "$name" "$action" "$major"
+            left+=("$upgrade")
         fi
     done
+
+    if ((${#left[@]} == 0)); then
+        return 0
+    fi
+
+    echo
+    echo "No container uses these. An upgrade removes the old image, d deletes it."
+    for upgrade in "${left[@]}"; do
+        IFS='|' read -r name action major <<<"$upgrade"
+        i=$((i + 1))
+        question_number=$i/${#left[@]}
+        upgrade_unused_image "$name" "$action" "$major"
+    done
+}
+
+# Upgrades an image no container uses: pulls the newer one, then removes
+# the old one, since nothing needs it anymore. After a pull under the same
+# tag the old copy is left with no tag, and is removed unless another tag
+# still points to it. If you don't need the image anymore, it only deletes
+# it instead.
+upgrade_unused_image() {
+    local name=$1 action=$2 major=$3 tag="" old_id new
+
+    choose_upgrade tag "$name" "$action" "$major" "" "delete it"
+    case $? in
+    1) return 0 ;;
+    2)
+        clean "Deleting $name" docker rmi "$name"
+        return 0
+        ;;
+    esac
+
+    old_id=$(image_id "$name")
+    new=${name%:*}:${tag:-${name##*:}}
+
+    step "Pulling $new" docker pull "$new" || return 0
+    pulled_images+=("$new")
+
+    if [[ -n $tag ]]; then
+        clean "Removing $name" docker rmi "$name"
+    elif [[ $(docker image inspect --format '{{len .RepoTags}}' "$old_id" 2>/dev/null) == 0 ]]; then
+        clean "Removing the old copy of $name" docker rmi "$old_id"
+    fi
 }
 
 # Lists the images no container uses, with how big and old they are, and
@@ -2439,7 +2489,7 @@ from_registry() {
 # Asks before deleting each image no container uses. --yes never deletes
 # one, since an image built here can't be pulled again.
 remove_unused_images() {
-    local unused name
+    local unused name i=0 question_number no_gap=0
 
     if ((${#unused_images[@]} == 0)); then
         return 0
@@ -2456,6 +2506,8 @@ remove_unused_images() {
 
     for unused in "${unused_images[@]}"; do
         name=${unused%%|*}
+        i=$((i + 1))
+        question_number=$i/${#unused_images[@]}
         if ask "Delete $name (${unused#*|})?"; then
             clean "Deleting $name" docker rmi "$name"
         fi
@@ -3252,6 +3304,9 @@ main() {
     # are answered as if run from cron.
     trap '' HUP
 
+    # The log gets no colors, and only the last drawing of a progress bar.
+    # The Enter typed after an answer is not part of the output, so the log
+    # needs a line break before a question that follows another one.
     {
         if ((revert_last)); then
             revert
@@ -3260,7 +3315,7 @@ main() {
         else
             run
         fi
-    } 2>&1 | tee --output-error=warn >(sed -u 's/.*\r//; s/\x1b\[[0-9;]*m//g; s/\x1b(B//g' >>"$LOG_FILE")
+    } 2>&1 | tee --output-error=warn >(sed -u 's/.*\r//; s/\x1b\[[0-9;]*m//g; s/\x1b(B//g; s/\([]:]\) \( ?  \)/\1\n\2/g' >>"$LOG_FILE")
     exit "${PIPESTATUS[0]}"
 }
 

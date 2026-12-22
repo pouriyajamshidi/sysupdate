@@ -137,7 +137,8 @@ lazygit  up to date (0.67.0)
 
 2 newer, 1 could not be checked, 2 up to date
 
- ?  Upgrade btop from 1.4.7 to 1.4.8? [y/N] y
+ ?  1/2 Upgrade btop from 1.4.7 to 1.4.8? [y/N] n
+ ?  2/2 Upgrade hugo from 0.169.0 to 0.171.1? [y/N] y
 ```
 
 Each tool is found the way you would find it, in your own folders like `~/.local/bin` first, then the system ones. If there is more than one copy, the others are listed below it, since only the first one is looked after. Its version is what it says when run with `--version`, `-V` or `version`, so a tool that says none of these shows as "could not check".
@@ -196,9 +197,9 @@ sudo sysupdate --upgrade-images
 
  ?  Pull the newer debian:bookworm-slim for builder in tools (/opt/tools/compose.yml)? [y/N] y
 
- ?  Upgrade grafana/loki:3.7.8 to 3.7.11 (no container uses it, the old one is removed)? [y/N/d to delete it] y
-
- ?  Upgrade python:3.12-slim-bookworm to 3.13-slim-bookworm (no container uses it, the old one is removed)? [y/N/d to delete it] d
+No container uses these. An upgrade removes the old image, d deletes it.
+ ?  1/2 Upgrade grafana/loki:3.7.8 to 3.7.11? [y/N/d] n
+ ?  2/2 Upgrade python:3.12-slim-bookworm to 3.13-slim-bookworm? [y/N/d] d
 ```
 
 Each question about Docker Compose services names the compose files they came from, so you know which file is changed. They are upgraded with the same `docker compose` command you would run in that project:
@@ -226,9 +227,8 @@ sudo sysupdate --unused-images
 backup:latest                        412MB, made 3 months ago, built here: can't be pulled again
 ghcr.io/gethomepage/homepage:v2.4.0  263MB, made 5 months ago, older than v2.9.1, which is here
 
- ?  Delete backup:latest (412MB, made 3 months ago, built here: can't be pulled again)? [y/N] n
-
- ?  Delete ghcr.io/gethomepage/homepage:v2.4.0 (263MB, made 5 months ago, older than v2.9.1, which is here)? [y/N] y
+ ?  1/2 Delete backup:latest (412MB, made 3 months ago, built here: can't be pulled again)? [y/N] n
+ ?  2/2 Delete ghcr.io/gethomepage/homepage:v2.4.0 (263MB, made 5 months ago, older than v2.9.1, which is here)? [y/N] y
 ```
 
 ## Going back
