@@ -296,7 +296,7 @@ Each part ends its line with how far the run is, like `2/4`. That also shows in 
 │ sysupdate 1.8.0 on myserver                       2026-09-12 04:00 │
 │ Ubuntu 24.04.3 LTS, up 12 days, kernel 6.8.0-48-generic            │
 │ last run 7 days ago, all went well                                 │
-╰────────────────────────────────────────────────────────────────────╯
+╰─ by Pouriya Jamshidi ─────── github.com/pouriyajamshidi/sysupdate ─╯
 
  SYSTEM PACKAGES  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/4
 

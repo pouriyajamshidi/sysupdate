@@ -14,8 +14,11 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin${PATH:+:$PATH}
 # sysupdate is used, like a removed option
 VERSION=1.8.0
 
+AUTHOR="Pouriya Jamshidi"
+REPO=pouriyajamshidi/sysupdate
+
 # Where sysupdate is installed from, see the README
-SELF_URL=https://raw.githubusercontent.com/pouriyajamshidi/sysupdate/master/sysupdate.sh
+SELF_URL=https://raw.githubusercontent.com/$REPO/master/sysupdate.sh
 
 LOG_FILE=${SYSUPDATE_LOG:-/var/log/sysupdate.txt}
 JOURNAL_KEEP=${SYSUPDATE_JOURNAL_KEEP:-14d}
@@ -3348,13 +3351,13 @@ saved_runs() {
     find "$UNDO_DIR" -mindepth 1 -maxdepth 1 -type d ! -empty 2>/dev/null | sort
 }
 
-# Starts the run with a box that says what machine this is and how the last
-# run went, like:
+# Starts the run with a box that says what machine this is, how the last
+# run went and who made sysupdate, like:
 # ╭────────────────────────────────────────────────────────────────────╮
 # │ sysupdate 1.8.0 on myserver                       2026-09-12 04:00 │
 # │ Ubuntu 24.04.3 LTS, up 12 days, kernel 6.8.0-49-generic            │
 # │ last run 7 days ago, all went well                                 │
-# ╰────────────────────────────────────────────────────────────────────╯
+# ╰─ by Pouriya Jamshidi ─────── github.com/pouriyajamshidi/sysupdate ─╯
 # prepare_log and find_last_run look for the "│ sysupdate" line to tell
 # runs apart
 header() {
@@ -3375,7 +3378,29 @@ header() {
     if [[ -n $last_run ]]; then
         box_line "$last_run" "$dim$last_run$nocolor"
     fi
-    printf '%s╰%s╯%s\n' "$blue" "$(line $((line_width - 2)) ─)" "$nocolor"
+    signature
+}
+
+# Prints the bottom of the box, with who made sysupdate and where it lives.
+# The address can be clicked in terminals that know links. On a narrow
+# terminal the name is left out, and then the address too.
+signature() {
+    local by="─ by $AUTHOR " address="github.com/$REPO" link width
+
+    link="$cyan$address$nocolor"
+    if ((has_tab_title)); then
+        link=$'\e]8;;'"https://$address"$'\a'"$link"$'\e]8;;\a'
+    fi
+
+    width=$((line_width - 6 - ${#address}))
+    if ((width < 0)); then
+        printf '%s╰%s╯%s\n' "$blue" "$(line $((line_width - 2)) ─)" "$nocolor"
+    elif ((width < ${#by})); then
+        printf '%s╰%s %s %s─╯%s\n' "$blue" "$(line $((width + 1)) ─)" "$link" "$blue" "$nocolor"
+    else
+        printf '%s╰─ %sby %s %s%s %s %s─╯%s\n' "$blue" "$nocolor$dim" "$nocolor$bold$AUTHOR$nocolor" \
+            "$blue" "$(line $((width + 1 - ${#by})) ─)" "$link" "$blue" "$nocolor"
+    fi
 }
 
 # Prints a line of the box, given its text, and the same text with colors
