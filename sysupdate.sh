@@ -1787,7 +1787,7 @@ list_containers() {
 image_containers() {
     local name=$1 id ref image_id container state note
 
-    id=$(docker image inspect --format '{{.Id}}' "$name" 2>/dev/null)
+    id=$(image_id "$name")
 
     while IFS='|' read -r ref image_id container state _; do
         if [[ $ref != "$name" ]]; then
@@ -2082,7 +2082,7 @@ upgrade_project() {
     if from_registry "$name"; then
         digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$name" 2>/dev/null)
     fi
-    old_id=$(docker image inspect --format '{{.Id}}' "$name" 2>/dev/null)
+    old_id=$(image_id "$name")
 
     if step "Pulling ${name%:*}:${tag:-${name##*:}} for $project" \
         compose_run "$project" "$workdir" "$file_list" pull "${services[@]}" &&
@@ -2127,7 +2127,7 @@ remove_replaced_image() {
         return 0
     fi
 
-    if [[ $(docker image inspect --format '{{.Id}}' "$name" 2>/dev/null) == "$old_id" ]]; then
+    if [[ $(image_id "$name") == "$old_id" ]]; then
         clean "Removing $name, no container uses it now" docker rmi "$name"
     elif [[ $(docker image inspect --format '{{len .RepoTags}}' "$old_id" 2>/dev/null) == 0 ]]; then
         clean "Removing the untagged copy of $name" docker rmi "$old_id"
@@ -2168,6 +2168,11 @@ list_container_layers() {
     if ((${#ids[@]})); then
         image_layers "${ids[@]}"
     fi
+}
+
+# Prints the ID of the image, or nothing if it is not here
+image_id() {
+    docker image inspect --format '{{.Id}}' "$1" 2>/dev/null
 }
 
 # Prints the layers of each image on one line, each followed by a space
@@ -2224,7 +2229,7 @@ upgrade_unused_image() {
         ;;
     esac
 
-    old_id=$(docker image inspect --format '{{.Id}}' "$name")
+    old_id=$(image_id "$name")
     new=${name%:*}:${tag:-${name##*:}}
 
     step "Pulling $new" docker pull "$new" || return 0
@@ -2276,7 +2281,7 @@ upgrade_images() {
 
         # A container can use the image under another name, like when its
         # compose file pins it by digest, so check its ID too
-        id=$(docker image inspect --format '{{.Id}}' "$name")
+        id=$(image_id "$name")
         container=$(awk -F '|' -v id="$id" '$2 == id {print $3}' <<<"$docker_containers" | head -n 1)
         if [[ -n $container ]]; then
             echo "Skipping $name: $container uses it under another name, like its digest"
