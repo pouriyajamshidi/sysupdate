@@ -665,7 +665,10 @@ update_debian() {
     remove_unused "Removing unused packages"
     clean "Cleaning the package cache" apt_get autoclean -y
 
-    mapfile -t residual < <(dpkg-query -f '${Package}\t${db:Status-Abbrev}\n' -W |
+    # binary:Package adds the architecture where it matters, like
+    # libfoo:i386. Without it, purging what is left of that one would
+    # remove an installed libfoo:amd64 instead.
+    mapfile -t residual < <(dpkg-query -f '${binary:Package}\t${db:Status-Abbrev}\n' -W |
         awk '$2 ~ /^rc/ {print $1}')
 
     if ((${#residual[@]})); then
