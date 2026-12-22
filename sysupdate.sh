@@ -2408,6 +2408,12 @@ reboot_required() {
         ! needs-restarting -r >/dev/null 2>&1
     elif have dnf5 && dnf5 needs-restarting --help >/dev/null 2>&1; then
         ! dnf5 needs-restarting -r >/dev/null 2>&1
+    elif have pacman; then
+        # A kernel update on Arch removes the modules of the old kernel, so
+        # they are gone if that is the one running. In a container there are
+        # no kernels at all, and nothing to reboot for.
+        [[ ! -d /usr/lib/modules/$(uname -r)/kernel ]] &&
+            compgen -G "/usr/lib/modules/*/kernel" >/dev/null
     else
         return 1
     fi
