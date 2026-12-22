@@ -188,7 +188,7 @@ rg       not installed
 hwatch   up to date (0.4.2)
 lazygit  up to date (0.67.0)
 
-2 newer, 1 could not be checked, 2 up to date
+2 newer, 1 not installed, 2 up to date
 
  ?  Upgrade all, but ask about new major versions and tools from apt or dnf? [y/n, Enter to ask each]
  ?  1/2 Upgrade btop from 1.4.7 to 1.4.8? [y/N] n

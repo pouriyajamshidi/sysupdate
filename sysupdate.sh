@@ -2315,15 +2315,15 @@ newer_first() {
 # Ends a list of GitHub tools or Docker images with how many there are of
 # each kind, like "4 newer, 1 could not be checked, 2 up to date"
 show_counts() {
-    local names=("" "newer" "could not be checked" "up to date")
-    local counts=(0 0 0 0) message rank text=""
+    local names=("" "newer" "could not be checked" "not installed" "up to date")
+    local counts=(0 0 0 0 0) message rank text=""
 
     for message in "$@"; do
         rank=$(message_rank "$message")
         counts[rank]=$((counts[rank] + 1))
     done
 
-    for rank in 1 2 3; do
+    for rank in 1 2 3 4; do
         if ((counts[rank])); then
             text+="${text:+, }$(rank_color "$rank")${counts[rank]} ${names[rank]}$nocolor"
         fi
@@ -2334,11 +2334,13 @@ show_counts() {
 }
 
 # What a line about a GitHub tool or a Docker image says: 1 when a newer
-# one is out, 2 when it could not be checked and 3 when it is up to date
+# one is out, 2 when it could not be checked, 3 when it is not installed
+# and 4 when it is up to date
 message_rank() {
     case $1 in
-    "up to date"*) echo 3 ;;
-    "could not check"* | "not installed") echo 2 ;;
+    "up to date"*) echo 4 ;;
+    "not installed") echo 3 ;;
+    "could not check"*) echo 2 ;;
     *) echo 1 ;;
     esac
 }
@@ -2349,7 +2351,7 @@ message_color() {
 }
 
 rank_color() {
-    local colors=("" "$yellow" "$dim" "$green")
+    local colors=("" "$yellow" "$dim" "$dim" "$green")
 
     echo "${colors[$1]}"
 }
