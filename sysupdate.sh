@@ -1888,9 +1888,10 @@ message_color() {
     esac
 }
 
-# In a line like "12.1.0 → 12.3.2 (13.0.1 also out)", marks the part of
-# the new tag that changes in bold green, then goes back to the given
-# color for the rest. Other lines are printed as they are.
+# In a line like "12.1.0 → 12.3.2 (13.0.1 also out)" or "1.2.0 → 2.0.0, a
+# new major version", marks the part of the new tag that changes in bold
+# green, then goes back to the given color for the rest. Other lines are
+# printed as they are.
 mark_tag_change() {
     local message=$1 color=$2 old new rest
 
@@ -1901,7 +1902,7 @@ mark_tag_change() {
 
     old=${message%% → *}
     rest=${message#* → }
-    new=${rest%% *}
+    new=${rest%%[ ,]*}
     rest=${rest#"$new"}
     printf '%s → %s%s' "$old" "$(mark_change "$old" "$new")" "$color$rest"
 }
