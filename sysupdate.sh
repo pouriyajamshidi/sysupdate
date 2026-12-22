@@ -2766,9 +2766,10 @@ revert_compose() {
         return 0
     fi
 
+    # --pull missing, for the same reason as in upgrade_project
     # shellcheck disable=SC2086 # services is a list of names
     if step "Putting back $name for $services in $project" \
-        put_back_image "$digest" "$name" compose_run "$project" "$workdir" "$file_list" up -d $services; then
+        put_back_image "$digest" "$name" compose_run "$project" "$workdir" "$file_list" up -d --pull missing $services; then
         rm -f "$info"
         remove_replaced_image "$newer" "$newer_id"
     elif [[ -n $tag ]]; then
