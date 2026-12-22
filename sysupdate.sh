@@ -888,13 +888,19 @@ apt_progress() {
     fi
 }
 
+# Removes the old revisions snap keeps after a refresh. A snap you turned
+# off with "snap disable" shows as disabled too, but has no active
+# revision, so it is left alone.
 remove_disabled_snaps() {
     local name revision
 
     while read -r name revision; do
         clean "Removing snap $name revision $revision" \
             snap remove "$name" --revision="$revision"
-    done < <(snap list --all | awk '/disabled/ {print $1, $3}')
+    done < <(snap list --all | awk '
+        $NF !~ /disabled/ {active[$1] = 1; next}
+        {name[++n] = $1; revision[n] = $3}
+        END {for (i = 1; i <= n; i++) if (name[i] in active) print name[i], revision[i]}')
 }
 
 # Shows the snaps that have a newer version out, for --list, sorted by
