@@ -497,8 +497,8 @@ free_space() {
 # Lists every step that ran, under the section it was in, with a badge
 # for how it went, a dotted line to how long it took, and how much disk
 # space it freed if it cleaned something. Steps that took no time are dim
-# and the ones that took a minute or more are bold. What the run changed
-# comes last, like:
+# and the ones that took a minute or more are bold. Then comes a bar with
+# where the time went, and what the run changed, like:
 #    ✓  Upgrading packages ········· 1m 52s
 #    ✓  Removing unused packages ······· 6s  freed 1.2GB
 #
@@ -546,10 +546,75 @@ summary() {
         echo
     done
 
+    time_bar
+
     if ((${#changed[@]})); then
         printf -v text '%s, ' "${changed[@]}"
         printf '\n  %sChanged:%s %s\n' "$bold" "$nocolor" "${text%, }"
     fi
+}
+
+# Shows where the time went, as one bar across the screen, where each
+# section is as wide as the time its steps took. The three longest ones get
+# their own color, and the others are one part. Not for a run under a
+# minute, or with only one section. Like:
+# ██████████████████████████████████████████████████████████████████████
+# ■ System packages 9m 2s   ■ Toolchains 1m 15s   ■ the rest 32s
+time_bar() {
+    local -A seconds=()
+    local colors=("$blue" "$cyan" "$magenta" "$dim") blocks=(█ █ █ █)
+    local i total=0 rest name took width used=0 bar="" names="" text line=""
+
+    for i in "${!step_labels[@]}"; do
+        name=${step_sections[i]}
+        seconds[$name]=$((${seconds[$name]:-0} + step_seconds[i]))
+        total=$((total + step_seconds[i]))
+    done
+    if ((total < 60 || ${#seconds[@]} < 2)); then
+        return 0
+    fi
+
+    # With no colors, the parts are told apart by their shade
+    if [[ -z $nocolor ]]; then
+        blocks=(█ ▓ ▒ ░)
+    fi
+
+    i=0
+    rest=$total
+    while IFS='|' read -r took name; do
+        if ((i == 3)); then
+            took=$rest
+            name="the rest"
+        fi
+        if ((took == 0)); then
+            break
+        fi
+        rest=$((rest - took))
+
+        # The last part gets what is left, so the bar is always full
+        width=$((took * line_width / total))
+        if ((rest == 0)); then
+            width=$((line_width - used))
+        fi
+        used=$((used + width))
+        bar+=${colors[i]}$(line "$width" "${blocks[i]}")$nocolor
+
+        # The names go on as many lines as they need
+        text="  $name $(duration "$took")   "
+        if ((${#line} + ${#text} > columns)); then
+            names+=$'\n'
+            line=""
+        fi
+        line+=$text
+        names+="${colors[i]}${blocks[i]/█/■}$nocolor $name $dim$(duration "$took")$nocolor   "
+
+        i=$((i + 1))
+        if ((rest == 0)); then
+            break
+        fi
+    done < <(for name in "${!seconds[@]}"; do echo "${seconds[$name]}|$name"; done | sort -rn)
+
+    printf '\n%s\n%s\n' "$bar" "${names%   }"
 }
 
 # Notes how many of something the run changed, for the end of the summary,

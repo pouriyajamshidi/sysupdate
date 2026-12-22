@@ -362,6 +362,9 @@ rustc 1.89.0 → 1.90.0
   Toolchains
    ✓  yourname: rustup update ······················ 26s
 
+██████████████████████████████████████████████████████████████████████
+■ System packages 1m 6s   ■ Toolchains 26s   ■ Snaps 3s   ■ the rest 1s
+
   Changed: 9 packages
 
  !  A reboot is required
