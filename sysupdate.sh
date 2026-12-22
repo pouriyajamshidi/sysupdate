@@ -103,7 +103,12 @@ warn() {
 }
 
 rule() {
-    printf '%s%s%s\n' "$blue" "$(printf '━%.0s' $(seq "$line_width"))" "$nocolor"
+    printf '%s%s%s\n' "$blue" "$(line "$line_width")" "$nocolor"
+}
+
+# Prints a line that is this many characters wide
+line() {
+    printf '━%.0s' $(seq "$1")
 }
 
 # Starts a new part of the run with its title in a colored band, so it is
@@ -127,7 +132,7 @@ band() {
 
     printf '%s%s%s%s%s%s %s%s\n' "$color$bold$reverse" "$text" "$nocolor" \
         "$color$bold" "$rest" "$nocolor$color" \
-        "$(printf '━%.0s' $(seq $((line_width - 1 - ${#text} - ${#rest}))))" "$nocolor"
+        "$(line $((line_width - 1 - ${#text} - ${#rest})))" "$nocolor"
 }
 
 # Turns bytes into something like 512B, 4.0KB or 1.2GB
@@ -288,7 +293,7 @@ step_done() {
     rest=" in $(duration "$1") "
 
     printf '%s%s%s%s%s%s%s\n' "$section_color" \
-        "$(printf '━%.0s' $(seq $((line_width - ${#rest} - ${#badge}))))" \
+        "$(line $((line_width - ${#rest} - ${#badge})))" \
         "$bold" "$rest" "$nocolor$green$bold$reverse" "$badge" "$nocolor"
 }
 
