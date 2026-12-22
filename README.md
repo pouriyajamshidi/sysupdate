@@ -278,9 +278,11 @@ If a reboot is required afterwards, it says so and asks when to reboot. Pick now
 ## What a run looks like
 
 ```text
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-sysupdate - 2026-09-12 04:00:01 on myserver (version 1.0.0)
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+╭────────────────────────────────────────────────────────────────────╮
+│ sysupdate 1.8.0 on myserver                       2026-09-12 04:00 │
+│ Ubuntu 24.04.3 LTS, up 12 days, kernel 6.8.0-48-generic            │
+│ last run 7 days ago, all went well                                 │
+╰────────────────────────────────────────────────────────────────────╯
 
  SYSTEM PACKAGES  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 

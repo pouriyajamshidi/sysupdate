@@ -89,6 +89,7 @@ prune_images=0
 assume_yes=0
 reboot_when=""
 reboot_at=""
+last_run=""
 docker_containers=""
 container_layers=""
 image_upgrades=()
@@ -119,13 +120,10 @@ problem() {
     failures=$((failures + 1))
 }
 
-rule() {
-    printf '%s%s%s\n' "$blue" "$(line "$line_width")" "$nocolor"
-}
-
-# Prints a line that is this many characters wide
+# Prints a line that is this many characters wide, or one made of the given
+# character
 line() {
-    printf '━%.0s' $(seq "$1")
+    printf "${2:-━}%.0s" $(seq "$1")
 }
 
 # Starts a new part of the run with its title in a colored band, so it is
@@ -173,6 +171,26 @@ duration() {
     else
         printf '%ds' "$1"
     fi
+}
+
+# Turns seconds into words, only the biggest part, like 4 days or 1 hour
+in_words() {
+    local count unit
+
+    if (($1 < 60)); then
+        echo "less than a minute"
+        return
+    fi
+
+    if (($1 >= 86400)); then
+        count=$(($1 / 86400)) unit=day
+    elif (($1 >= 3600)); then
+        count=$(($1 / 3600)) unit=hour
+    else
+        count=$(($1 / 60)) unit=minute
+    fi
+
+    echo "$count $unit$( ((count == 1)) || echo s)"
 }
 
 # Succeeds if the first version is newer than the second, like 1.10.0
@@ -3097,13 +3115,46 @@ saved_runs() {
     find "$UNDO_DIR" -mindepth 1 -maxdepth 1 -type d ! -empty 2>/dev/null | sort
 }
 
-# prepare_log looks for the "sysupdate - " line to tell runs apart
+# Starts the run with a box that says what machine this is and how the last
+# run went, like:
+# ╭────────────────────────────────────────────────────────────────────╮
+# │ sysupdate 1.8.0 on myserver                       2026-09-12 04:00 │
+# │ Ubuntu 24.04.3 LTS, up 12 days, kernel 6.8.0-49-generic            │
+# │ last run 7 days ago, all went well                                 │
+# ╰────────────────────────────────────────────────────────────────────╯
+# prepare_log and find_last_run look for the "│ sysupdate" line to tell
+# runs apart
 header() {
-    rule
-    printf '%ssysupdate%s - %s on %s%s%s %s(version %s)%s\n' \
-        "$magenta$bold" "$nocolor" "$(date '+%F %T')" "$bold" "$HOSTNAME" "$nocolor" \
-        "$dim" "$VERSION" "$nocolor"
-    rule
+    local os when title facts gap
+
+    # Without what comes in brackets, like in "Debian GNU/Linux 13 (trixie)"
+    os=$(sed -n 's/^PRETTY_NAME="\?\([^("]*[^( "]\).*$/\1/p' /etc/os-release 2>/dev/null)
+    when=$(date '+%F %H:%M')
+    title="sysupdate $VERSION on $HOSTNAME"
+    facts="${os:-Linux}, up $(in_words "$(uptime_seconds)"), kernel $(uname -r)"
+    gap=$((line_width - 4 - ${#title} - ${#when}))
+    printf -v gap '%*s' $((gap > 1 ? gap : 1)) ""
+
+    printf '%s╭%s╮%s\n' "$blue" "$(line $((line_width - 2)) ─)" "$nocolor"
+    box_line "$title$gap$when" \
+        "$magenta${bold}sysupdate$nocolor $dim$VERSION$nocolor on $bold$HOSTNAME$nocolor$gap$dim$when$nocolor"
+    box_line "$facts"
+    if [[ -n $last_run ]]; then
+        box_line "$last_run" "$dim$last_run$nocolor"
+    fi
+    printf '%s╰%s╯%s\n' "$blue" "$(line $((line_width - 2)) ─)" "$nocolor"
+}
+
+# Prints a line of the box, given its text, and the same text with colors
+# if it has any. Text too long for the box is cut, and loses its colors.
+box_line() {
+    local text=$1 colored=${2:-$1} width=$((line_width - 4))
+
+    if ((${#text} > width)); then
+        text=${text:0:width}
+        colored=$text
+    fi
+    printf '%s│%s %s%*s %s│%s\n' "$blue" "$nocolor" "$colored" $((width - ${#text})) "" "$blue" "$nocolor"
 }
 
 # Ends the run with a green or red FINISHED band, with how long it took,
@@ -3282,13 +3333,14 @@ list_updates() {
 # Makes sure only root can write to the log, and keeps it from growing
 # forever by keeping only the last 100 runs.
 prepare_log() {
-    local keep=100 start
+    local keep=100 start run_start='^(sysupdate - |│ sysupdate )'
 
     mkdir -p "$(dirname "$LOG_FILE")"
     touch "$LOG_FILE"
 
-    # Each run starts with a line of ━, then "sysupdate - <date>"
-    start=$(grep -n '^sysupdate - ' "$LOG_FILE" | tail -n "$keep" | head -n 1 | cut -d: -f1)
+    # Each run starts with the top of a box, then "│ sysupdate". Older runs
+    # start with a line of ━, then "sysupdate - <date>".
+    start=$(grep -naE "$run_start" "$LOG_FILE" | tail -n "$keep" | head -n 1 | cut -d: -f1)
 
     if ((${start:-0} > 2)); then
         tail -n +"$((start - 1))" "$LOG_FILE" >"$LOG_FILE.tmp"
@@ -3296,6 +3348,32 @@ prepare_log() {
     fi
 
     chmod 644 "$LOG_FILE"
+}
+
+# Prints when the last run in the log was and how it went, like "last run 4
+# days ago, all went well", or nothing if there is none. A run with no
+# summary did nothing, like one with --list, so it does not count. One that
+# never got to its end was stopped, or is one the machine went down in.
+find_last_run() {
+    local date result
+
+    read -r date result < <(awk '
+        /^(sysupdate - |│ sysupdate )/ {
+            if (run) last = run
+            match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]/)
+            date = substr($0, RSTART, 10) "T" substr($0, RSTART + 11, 5)
+            run = date " did not finish"
+            summary = 0
+        }
+        /^ SUMMARY / {summary = 1}
+        /^Nothing to revert/ {run = ""}
+        /^ [✓✗]+ FINISHED / {run = summary ? date (/✓/ ? " all went well" : " had problems") : ""}
+        END {print run ? run : last}' "$LOG_FILE")
+
+    date=$(date -d "$date" +%s 2>/dev/null) || return 0
+    if [[ -n $result ]]; then
+        echo "last run $(in_words $(($(date +%s) - date))) ago, $result"
+    fi
 }
 
 # Makes what is printed fit for the log: no colors or other codes for the
@@ -3453,6 +3531,7 @@ main() {
     fi
 
     prepare_log
+    last_run=$(find_last_run)
 
     # If the terminal goes away, like when an SSH connection drops, keep
     # going instead of stopping halfway through an upgrade, which can
