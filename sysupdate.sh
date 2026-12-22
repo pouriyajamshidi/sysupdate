@@ -2135,19 +2135,26 @@ remove_replaced_image() {
 image_in_use() {
     local id layers
 
-    id=$(docker image inspect --format '{{.Id}}' "$1" 2>/dev/null)
-    if awk -F '|' -v n="$1" -v id="$id" '$1 == n || (id != "" && $2 == id) {found = 1}
+    IFS='|' read -r id _ layers < <(image_facts "$1")
+    used_by_container "$1" "$id" "$layers"
+}
+
+# The check of image_in_use, for an image whose ID and layers are already
+# known
+used_by_container() {
+    local name=$1 id=$2 layers=$3
+
+    if awk -F '|' -v n="$name" -v id="$id" '$1 == n || (id != "" && $2 == id) {found = 1}
         END {exit !found}' <<<"$docker_containers"; then
         return 0
     fi
 
-    layers=$(image_layers "$1")
     [[ -n $layers ]] &&
         awk -v l="$layers" 'index($0, l) == 1 {found = 1} END {exit !found}' <<<"$container_layers"
 }
 
 # One line per image a container is made from, with its layers, for
-# image_in_use
+# used_by_container
 list_container_layers() {
     local ids
 
@@ -2160,6 +2167,24 @@ list_container_layers() {
 # Prints the layers of each image on one line, each followed by a space
 image_layers() {
     docker image inspect --format '{{range .RootFS.Layers}}{{.}} {{end}}' "$@" 2>/dev/null
+}
+
+# Prints a line for each image, like "sha256:...|1|sha256:... sha256:... ":
+# its ID, how many registries it was pulled from, and its layers. It asks
+# Docker about all of them at once, which is a lot faster than one by one.
+#
+# Docker's newer containerd image store notes in Identity where an image
+# came from. It also gives every image a digest, even one built here, so
+# only where there is no Identity, like on the classic image store, the
+# digests from a registry are counted. Older Docker doesn't know Identity
+# at all and prints nothing, so it is asked again without it.
+image_facts() {
+    local pulls='{{len .RepoDigests}}' layers='{{range .RootFS.Layers}}{{.}} {{end}}'
+
+    docker image inspect --format \
+        "{{.ID}}|{{if .Identity}}{{len .Identity.Pull}}{{else}}$pulls{{end}}|$layers" "$@" 2>/dev/null |
+        grep . ||
+        docker image inspect --format "{{.ID}}|$pulls|$layers" "$@" 2>/dev/null
 }
 
 # Runs docker compose for the project the way it was started: from its
@@ -2259,26 +2284,43 @@ upgrade_images() {
 # notes them for remove_unused_images. With --upgrade-images, the ones it
 # asked about or pulled are left out, since you were just asked about them.
 find_unused_images() {
-    local images skip=() name details newer width=0 unused
+    local images image ids skip=() name id details pulls layers newer width=0 unused
+    local -A facts=()
 
     if ((upgrade_docker_images)); then
         skip=("${image_upgrades[@]%%|*}" "${pulled_images[@]}")
     fi
 
-    mapfile -t images < <(docker images --format '{{.Repository}}:{{.Tag}}' |
-        grep -v '<none>' | sort -u)
+    # Each image as its name, its ID, and how big and old it is
+    mapfile -t images < <(docker images --no-trunc \
+        --format '{{.Repository}}:{{.Tag}}|{{.ID}}|{{.Size}}, made {{.CreatedSince}}' |
+        grep -v '<none>' | sort -u -t '|' -k 1,1)
+
+    mapfile -t ids < <(printf '%s\n' "${images[@]}" | cut -d '|' -f 2)
+    while IFS='|' read -r id pulls layers; do
+        facts[$id]="$pulls|$layers"
+    done < <(image_facts "${ids[@]}")
 
     # The containers as they are now, after the upgrades
     docker_containers=$(list_containers)
     container_layers=$(list_container_layers)
 
-    for name in "${images[@]}"; do
-        if [[ " ${skip[*]} " == *" $name "* ]] || image_in_use "$name"; then
+    for image in "${images[@]}"; do
+        IFS='|' read -r name id details <<<"$image"
+        # No facts means the image is gone since it was listed
+        if [[ -z ${facts[$id]:-} || " ${skip[*]} " == *" $name "* ]]; then
             continue
         fi
 
-        details=$(image_details "$name")
-        if newer=$(newer_local_tag "$name" "${images[@]}"); then
+        IFS='|' read -r pulls layers <<<"${facts[$id]}"
+        if used_by_container "$name" "$id" "$layers"; then
+            continue
+        fi
+
+        if ((pulls == 0)); then
+            details+=", built here: can't be pulled again"
+        fi
+        if newer=$(newer_local_tag "$name" "${images[@]%%|*}"); then
             details+=", older than $newer, which is here"
         fi
         unused_images+=("$name|$details")
@@ -2296,30 +2338,12 @@ find_unused_images() {
     done
 }
 
-# How big and how old the image is, and if it was not pulled from a
-# registry, that it can't be pulled again, like
-# "1.2GB, made 3 months ago, built here: can't be pulled again"
-image_details() {
-    docker images --format '{{.Size}}, made {{.CreatedSince}}' "$1" | head -n 1 | tr -d '\n'
-    if ! from_registry "$1"; then
-        printf ", built here: can't be pulled again"
-    fi
-}
-
-# Succeeds if the image was pulled from a registry. Docker's newer
-# containerd image store notes that in Identity. It also gives every image
-# a digest, even one built here, so only where there is no Identity, like
-# on the classic image store, a digest from a registry is looked for.
+# Succeeds if the image was pulled from a registry
 from_registry() {
-    local pulled
+    local pulls
 
-    pulled=$(docker image inspect --format '{{if .Identity}}{{len .Identity.Pull}}{{end}}' "$1" 2>/dev/null)
-    if [[ -n $pulled ]]; then
-        ((pulled > 0))
-        return
-    fi
-
-    [[ $(docker image inspect --format '{{len .RepoDigests}}' "$1" 2>/dev/null) != 0 ]]
+    IFS='|' read -r _ pulls _ < <(image_facts "$1")
+    [[ $pulls != 0 ]]
 }
 
 # Asks before deleting each image no container uses. --yes never deletes
