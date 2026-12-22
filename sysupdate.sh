@@ -1050,9 +1050,10 @@ clean_user_caches() {
 # Shows which tools in the GitHub list have a newer release out. Each line
 # of the list is the repo, like jesseduffield/lazygit, then the command if
 # it is not named like the repo, then a pattern for the file to download
-# if the right one is not picked. Anything after a # is left out.
+# if the right one is not picked. Anything after a # is left out. Up to 8
+# tools are checked at the same time.
 check_github_tools() {
-    local lines line repo command pattern tools=() width=0
+    local lines line repo command pattern tools=() width=0 results i upgrade message color
 
     mapfile -t lines < <(sed -E 's/#.*//; /^[[:space:]]*$/d' "$GITHUB_LIST")
 
@@ -1068,22 +1069,39 @@ check_github_tools() {
 
     mapfile -t tools < <(printf '%s\n' "${tools[@]}" | grep . | sort)
 
-    for line in "${tools[@]}"; do
-        read -r command repo pattern <<<"$line"
-        check_github_tool "$width" "$repo" "$command" "$pattern"
+    results=$(mktemp -d)
+    at_once 8 "$results" check_github_tool "${tools[@]}"
+
+    # Each answer is the upgrade to note, if any, then the line to show,
+    # then the other copies of the tool
+    for i in "${!tools[@]}"; do
+        {
+            read -r upgrade
+            read -r message
+            if [[ -n $upgrade ]]; then
+                github_upgrades+=("$upgrade")
+            fi
+
+            color=$(message_color "$message")
+            printf '%-*s  %s%s%s\n' "$width" "${tools[i]%% *}" "$color" "$(mark_tag_change "$message" "$color")" "$nocolor"
+            cat
+        } <"$results/$i"
     done
+    rm -rf "$results"
 }
 
-# Prints one line for the tool: its version and if a newer one is out,
-# like the Docker images get. Other copies of it are listed below, since
-# only the first one, the one the user runs, is looked after. A newer
-# release with a file for this machine is noted for upgrade_github_tools,
-# with apt or dnf if the tool came from them but the release only has a
-# plain file for it.
+# Checks one tool, given as its command, repo and pattern. The first line
+# it prints is for upgrade_github_tools: a newer release with a file for
+# this machine, with apt or dnf if the tool came from them but the release
+# only has a plain file for it. It is empty if there is none. The second
+# line is its version and if a newer one is out, like the Docker images
+# get. Other copies of it are listed below, since only the first one, the
+# one the user runs, is looked after.
 check_github_tool() {
-    local width=$1 repo=$2 command=$3 pattern=$4 paths path version release latest
-    local kind url sums from="" message color
+    local command repo pattern paths path version release latest
+    local kind url sums from="" message upgrade=""
 
+    read -r command repo pattern <<<"$1"
     mapfile -t paths < <(tool_paths "$command")
     path=${paths[0]:-}
 
@@ -1122,15 +1140,14 @@ check_github_tool() {
             fi
 
             if [[ -n $url ]]; then
-                github_upgrades+=("$command|$path|$version|$latest|$url|$sums|$from")
+                upgrade="$command|$path|$version|$latest|$url|$sums|$from"
             else
                 message+=" (no file for this machine, see --help)"
             fi
         fi
     fi
 
-    color=$(message_color "$message")
-    printf '%-*s  %s%s%s\n' "$width" "$command" "$color" "$(mark_tag_change "$message" "$color")" "$nocolor"
+    printf '%s\n' "$upgrade" "$message"
 
     for path in "${paths[@]:1}"; do
         printf '    %salso at %s (%s), which is left alone%s\n' "$dim" "$path" \
