@@ -293,93 +293,11 @@ If a reboot is required afterwards, it says so and asks when to reboot. Pick now
 
 ## What a run looks like
 
-Each part ends its line with how far the run is, like `2/4`. That also shows in the title of the terminal's tab, so you can look at something else in the meantime.
+Each part ends its line with how far the run is, like `2/9`. That also shows in the title of the terminal's tab, so you can look at something else in the meantime.
 
-```text
-╭────────────────────────────────────────────────────────────────────╮
-│ sysupdate 1.8.0 on myserver                       2026-09-12 04:00 │
-│ Ubuntu 24.04.3 LTS, up 12 days, kernel 6.8.0-48-generic            │
-│ last run 7 days ago, all went well                                 │
-╰─ by Pouriya Jamshidi ─────── github.com/pouriyajamshidi/sysupdate ─╯
-
- SYSTEM PACKAGES  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1/4
-
- ▸ Refreshing package lists
-Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease
-...
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 4s  ✓ DONE
-
- ▸ Checking what will change
-Upgrading 7 package(s), ● 1 for security:
-  bsdutils    1:2.39.3-9ubuntu6.6 → 1:2.39.3-9ubuntu6.7     97 KB
-● libssl3t64  3.0.13-0ubuntu3.16  → 3.0.13-0ubuntu3.18     1.9 MB
-  ...
-
-Download size: 3.6 MB
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 1s  ✓ DONE
-
- ▸ Upgrading packages
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100%  7/7  downloading
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100%  7/7
-
-7 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
-Fetched 3,600 kB in 2s (1,800 kB/s)
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 52s  ✓ DONE
-
- ▸ Removing unused packages
-The following packages will be REMOVED:
-  linux-image-6.8.0-40-generic*  linux-modules-6.8.0-40-generic*
-...
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 6s  ✓ DONE
-
- ▸ Cleaning the package cache
-...
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 1s  ✓ DONE
-
- ▸ Purging leftover config of 3 package(s)
-...
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 2s  ✓ DONE
-
- SNAPS  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2/4
-
- ▸ Removing snap core22 revision 1033
-core22 revision 1033 removed
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 3s  ✓ DONE
-
- JOURNAL  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3/4
-
- ▸ Trimming the journal to 14d
-Vacuuming done, freed 1.1G of archived journals
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 1s  ✓ DONE
-
- TOOLCHAINS  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4/4
-
- ▸ yourname: rustup update
-rustc 1.89.0 → 1.90.0
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 26s  ✓ DONE
-
- SUMMARY  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-   ✓  System packages ········ 1m 6s  9 packages, freed 508MB
-   ✓  Snaps ····················· 3s  freed 74MB
-   ✓  Journal ··················· 1s  freed 1.1GB
-   ✓  Toolchains ··············· 26s
-
- !  A reboot is required
-
- ?  When to reboot?
-    1) now
-    2) in 5 minutes
-    3) in 1 hour
-    4) at 03:00 at night
-    or type a time, like 18:30, +45 (minutes) or tomorrow 04:00
-    [1-4, a time, or Enter to skip] 2
-
- ✓ FINISHED  in 1m 36s, freed 1.7GB ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-Reboot scheduled for Sat 2026-09-12 04:07:00 UTC, use 'shutdown -c' to cancel.
-```
+<p align="center">
+  <img src="docs/sysupdate_demo.gif" alt="A full run of sysupdate --all in a terminal, from the system packages to the summary, with made up data">
+</p>
 
 ## Supported Operating Systems/Distros
 
