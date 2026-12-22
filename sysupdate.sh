@@ -57,7 +57,9 @@ if ((on_terminal)) && [[ -z ${NO_COLOR:-} ]]; then
     cyan=$(tput setaf 6)
     reverse=$(tput rev)
     nocolor=$(tput sgr0)
+    many_colors=$(($(tput colors 2>/dev/null || echo 0) >= 256))
 else
+    many_colors=0
     bold="" dim="" red="" green="" yellow="" blue="" magenta="" cyan="" reverse="" nocolor=""
 fi
 
@@ -124,7 +126,10 @@ problem() {
 # Prints a line that is this many characters wide, or one made of the given
 # character
 line() {
-    printf "${2:-━}%.0s" $(seq "$1")
+    local out
+
+    printf -v out '%*s' $(($1 > 0 ? $1 : 0)) ""
+    printf '%s' "${out// /${2:-━}}"
 }
 
 # Starts a new part of the run with its title in a colored band, so it is
@@ -140,15 +145,40 @@ section() {
     band "$section_color" " ${1^^} "
 }
 
+# Prints a line that is this many characters wide, in the given color. The
+# colors of the sections fade into the one next to them, from blue to cyan,
+# magenta to pink and cyan to green, if the terminal has enough colors.
+fade() {
+    local color=$1 width=$2 shades=() i out=""
+
+    if ((many_colors)); then
+        case $color in
+        "$blue") shades=(27 33 39 45 51) ;;
+        "$magenta") shades=(93 129 165 201 207) ;;
+        "$cyan") shades=(37 43 49 48 47) ;;
+        esac
+    fi
+
+    if ((${#shades[@]} == 0)); then
+        printf '%s%s%s' "$color" "$(line "$width")" "$nocolor"
+        return
+    fi
+
+    for ((i = 0; i < width; i++)); do
+        out+=$'\e[38;5;'${shades[i * ${#shades[@]} / width]}m━
+    done
+    printf '%s%s' "$out" "$nocolor"
+}
+
 # Prints the text in a colored band, then the rest of the text, if any,
 # and a line of the same color across the screen, like:
 #  SNAPS  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 band() {
     local color=$1 text=$2 rest=${3:-}
 
-    printf '%s%s%s%s%s%s %s%s\n' "$color$bold$reverse" "$text" "$nocolor" \
-        "$color$bold" "$rest" "$nocolor$color" \
-        "$(line $((line_width - 1 - ${#text} - ${#rest})))" "$nocolor"
+    printf '%s%s%s%s%s%s %s\n' "$color$bold$reverse" "$text" "$nocolor" \
+        "$color$bold" "$rest" "$nocolor" \
+        "$(fade "$color" $((line_width - 1 - ${#text} - ${#rest})))"
 }
 
 # Turns bytes into something like 512B, 4.0KB or 1.2GB
@@ -346,9 +376,9 @@ step_done() {
 
     rest=" in $(duration "$1") "
 
-    printf '%s%s%s%s%s%s%s\n' "$section_color" \
-        "$(line $((line_width - ${#rest} - ${#badge})))" \
-        "$bold" "$rest" "$nocolor$green$bold$reverse" "$badge" "$nocolor"
+    printf '%s%s%s%s%s%s\n' \
+        "$(fade "$section_color" $((line_width - ${#rest} - ${#badge})))" \
+        "$section_color$bold" "$rest" "$nocolor$green$bold$reverse" "$badge" "$nocolor"
 }
 
 # Runs a noisy command with only its last line on the screen, next to a
@@ -981,26 +1011,34 @@ save_deb() {
 }
 
 # Shows how far a long loop has come, on one line that is drawn again in
-# place each time, like "[██████░░░░░░░░░░░░░░]  42/168  25% nginx-common".
-# The filled part takes the color of the step it is in. Only on a
-# terminal. The log keeps only the last drawing of the line.
+# place each time, like "━━━━━━━╸──────────────────────  25%  42/168  curl".
+# The filled part takes the color of the step it is in, and grows in half
+# steps. Only on a terminal. The log keeps only the last drawing of the line.
 progress() {
-    local done=$1 total=$2 name=$3 width=20 full empty name_width
+    local done=$1 total=$2 name=$3 width=30 half full tip="" empty name_width
     ((on_terminal)) || return 0
+
+    if ((columns < 60)); then
+        width=20
+    fi
+    half=$((done * width * 2 / total))
+    full=$((half / 2))
+    if ((half % 2)); then
+        tip=╸
+    fi
 
     # The name gets what is left of the terminal's width, up to 40, so
     # the line never wraps, which would break drawing it again in place
-    name_width=$((columns - 31 - 2 * ${#total}))
+    name_width=$((columns - width - 11 - 2 * ${#total}))
     name_width=$((name_width > 40 ? 40 : name_width < 0 ? 0 : name_width))
 
-    printf -v full '%*s' $((done * width / total)) ''
-    printf -v empty '%*s' $((width - ${#full})) ''
+    printf -v empty '%*s' $((width - full - ${#tip})) ''
     # The name is cut or padded to the same length, so a short name
     # covers all of a long one drawn before it
-    printf '\r%s[%s%s%s%s]%s %*d/%d %3d%%%s %s%-*.*s%s' \
-        "$dim" "$nocolor$section_color$bold" "${full// /█}" "$nocolor$dim" "${empty// /░}" \
-        "$nocolor$bold" ${#total} "$done" "$total" $((done * 100 / total)) "$nocolor" \
-        "$dim" "$name_width" "$name_width" "$name" "$nocolor"
+    printf '\r%s%s%s%s%s %s%3d%%%s  %*d/%d  %s%-*.*s%s' \
+        "$(fade "$section_color" "$full")" "$section_color" "$tip" \
+        "$nocolor$dim" "${empty// /─}$nocolor" "$bold" $((done * 100 / total)) "$nocolor" \
+        ${#total} "$done" "$total" "$dim" "$name_width" "$name_width" "$name" "$nocolor"
 }
 
 # Runs the command once for each of the given items, up to `limit` at the

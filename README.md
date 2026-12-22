@@ -302,8 +302,8 @@ Download size: 3.6 MB
 
  ▸ Upgrading packages
 
-[████████████████████] 7/7 100% downloading
-[████████████████████] 7/7 100%
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100%  7/7  downloading
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100%  7/7
 
 7 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
 Fetched 3,600 kB in 2s (1,800 kB/s)
