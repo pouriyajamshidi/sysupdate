@@ -354,6 +354,8 @@ Vacuuming done, freed 1.1G of archived journals
   Toolchains
    ✓  yourname: rustup update ······················ 26s
 
+  Changed: 9 packages
+
  !  A reboot is required
 
  ?  When to reboot?

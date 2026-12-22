@@ -95,6 +95,8 @@ step_sections=()
 step_colors=()
 step_freed=()
 freed_total=0
+changed=()
+declare -A upgraded_images=()
 
 have() {
     command -v "$1" >/dev/null 2>&1
@@ -359,11 +361,15 @@ free_space() {
 
 # Lists every step that ran, under the section it was in, with a badge
 # for how it went, a dotted line to how long it took, and how much disk
-# space it freed if it cleaned something, like:
-#    ✓  Upgrading packages ··········· 52s
-#    ✓  Removing unused packages ······ 6s  freed 1.2GB
+# space it freed if it cleaned something. Steps that took no time are dim
+# and the ones that took a minute or more are bold. What the run changed
+# comes last, like:
+#    ✓  Upgrading packages ········· 1m 52s
+#    ✓  Removing unused packages ······· 6s  freed 1.2GB
+#
+#   Changed: 130 packages, 1 GitHub tool
 summary() {
-    local i width=0 last="" mark took dots
+    local i width=0 last="" mark took dots style text
 
     if ((${#step_labels[@]} == 0)); then
         return 0
@@ -387,15 +393,67 @@ summary() {
             mark="$red$bold$reverse ✗ $nocolor"
         fi
 
+        style=""
+        if ((step_seconds[i] == 0 && !step_failed[i])); then
+            style=$dim
+        elif ((step_seconds[i] >= 60)); then
+            style=$bold
+        fi
+
         took=$(duration "${step_seconds[i]}")
         dots=$(printf '·%.0s' $(seq $((width - ${#step_labels[i]} + 9 - ${#took}))))
-        printf '  %s %s %s%s%s %s' "$mark" "${step_labels[i]}" "$dim" "$dots" "$nocolor" "$took"
+        printf '  %s %s %s%s%s %s' "$mark" "$style${step_labels[i]}$nocolor" \
+            "$dim" "$dots" "$nocolor" "$style$took$nocolor"
 
         if ((step_freed[i])); then
             printf '  %sfreed %s%s' "$green" "$(size "${step_freed[i]}")" "$nocolor"
         fi
         echo
     done
+
+    if ((${#changed[@]})); then
+        printf -v text '%s, ' "${changed[@]}"
+        printf '\n  %sChanged:%s %s\n' "$bold" "$nocolor" "${text%, }"
+    fi
+}
+
+# Notes how many of something the run changed, for the end of the summary,
+# like 3 "Docker image"
+note_change() {
+    if (($1 == 1)); then
+        changed+=("1 $2")
+    elif (($1 > 1)); then
+        changed+=("$1 $2s")
+    fi
+}
+
+# Runs the command, and notes how many packages, snaps or flatpaks it
+# upgraded, installed or removed, by comparing what is installed before
+# and after
+count_changes() {
+    local kind=$1 before count
+
+    before=$(installed "$kind")
+    "$2"
+    count=$(comm -3 <(sort <<<"$before") <(installed "$kind" | sort) | awk 'NF {print $1}' | sort -u | wc -l)
+    note_change "$count" "$kind"
+}
+
+# Prints the name and version of each package, snap or flatpak
+installed() {
+    case $1 in
+    snap) snap list ;;
+    flatpak) flatpak list --columns=ref,active ;;
+    package)
+        if have apt-get; then
+            dpkg-query -W -f '${db:Status-Abbrev} ${binary:Package} ${Version}\n' | awk '$1 ~ /i$/ {print $2, $3}'
+        elif have dnf || have yum; then
+            rpm -qa --qf '%{NAME} %{EVR}\n'
+        elif have pacman; then
+            pacman -Q
+        fi
+        ;;
+    esac 2>/dev/null
 }
 
 usage() {
@@ -1352,7 +1410,7 @@ checksums_url() {
 # then comes from somewhere else.
 upgrade_github_tools() {
     local upgrade command path version latest url sums from major
-    local i=0 question_number no_gap=0
+    local i=0 upgraded=0 question_number no_gap=0
 
     if ((${#github_upgrades[@]} == 0)); then
         return 0
@@ -1374,7 +1432,8 @@ upgrade_github_tools() {
                 continue
             fi
             ask "$command $version came from $from, a newer release is on GitHub. Install $latest$major in /usr/local/bin? The $from copy stays." || continue
-            step "Installing $command $latest from GitHub" upgrade_github_tool "$command" "/usr/local/bin/$command" "$latest" "$url" "$sums"
+            step "Installing $command $latest from GitHub" upgrade_github_tool "$command" "/usr/local/bin/$command" "$latest" "$url" "$sums" &&
+                upgraded=$((upgraded + 1))
             continue
         fi
 
@@ -1388,8 +1447,11 @@ upgrade_github_tools() {
             ask "Upgrade $command from $version to $latest, a new major version?" || continue
         fi
 
-        step "Upgrading $command to $latest" upgrade_github_tool "$command" "$path" "$latest" "$url" "$sums"
+        step "Upgrading $command to $latest" upgrade_github_tool "$command" "$path" "$latest" "$url" "$sums" &&
+            upgraded=$((upgraded + 1))
     done
+
+    note_change "$upgraded" "GitHub tool"
 }
 
 # Downloads the release file into a folder of its own, installs it from
@@ -2165,6 +2227,7 @@ upgrade_project() {
         fi
     elif step "Recreating ${services[*]} in $project" \
         compose_run "$project" "$workdir" "$file_list" up -d "${services[@]}"; then
+        upgraded_images[$name]=1
         if [[ -n $digest ]]; then
             mkdir -p "$undo_run/docker"
             info=$(mktemp "$undo_run/docker/XXXXXX")
@@ -2350,6 +2413,7 @@ upgrade_images() {
     done
 
     upgrade_unused_images "${unused[@]}"
+    note_change "${#upgraded_images[@]}" "Docker image"
 }
 
 # Offers to upgrade the images no container uses, given the way they are
@@ -2408,6 +2472,7 @@ upgrade_unused_image() {
 
     step "Pulling $new" docker pull "$new" || return 0
     pulled_images+=("$new")
+    upgraded_images[$name]=1
 
     if [[ -n $tag ]]; then
         clean "Removing $name" docker rmi "$name"
@@ -2995,17 +3060,17 @@ run() {
 
     if ((update_packages)); then
         section "System packages"
-        update_system
+        count_changes package update_system
     fi
 
     if ((update_snaps)) && have snap; then
         section "Snaps"
-        update_snaps
+        count_changes snap update_snaps
     fi
 
     if ((update_flatpaks)) && have flatpak; then
         section "Flatpaks"
-        update_flatpaks
+        count_changes flatpak update_flatpaks
     fi
 
     if ((trim_journal)) && have journalctl; then
