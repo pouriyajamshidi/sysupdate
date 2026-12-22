@@ -200,7 +200,7 @@ sudo sysupdate --upgrade-images
 Each question about Docker Compose services names the compose files they came from, so you know which file is changed. They are upgraded with the same `docker compose` command you would run in that project:
 
 - When a newer version is out in the same major, like 12.1.0 to 12.3.2, it changes the tag in the compose file, then pulls the image and recreates the services. If that fails, the tag is changed back and the old version started again. If the tag comes from a variable, like `image: netboxcommunity/netbox:${VERSION}`, the variable is changed instead: in the project's `.env` file if it is set there, or else its default in the compose file, like `${VERSION-v4.1-3.0.2}`. If the tag can't be found that way either, for example because the variable is only set in your shell, you are told to change it by hand.
-- When a newer image is out under the same tag, like `latest`, it pulls it and recreates the services.
+- When a newer image is out under the same tag, like `latest`, it pulls it and recreates the services. If the newer one does not start, the tag is put back on the image the services ran before, and they are started again with it.
 - When a new major version is out, like 12 to 13, it is done the same way. If there is also an upgrade in the same major, you pick which one you want. A new major version can need manual steps, so `--yes` never says yes to it.
 
 Containers not started by Docker Compose are skipped, since Docker can't make them again with the same options.

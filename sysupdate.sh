@@ -2049,6 +2049,7 @@ choose_upgrade() {
 # labels each container with its project, files and folder, so we can run
 # the same compose command you would. For a new tag, the compose files, or
 # the .env file, are changed first, and changed back if the upgrade fails.
+# Under the same tag, the tag is put back on the image the services ran.
 #
 # A file in the run's docker folder notes the new tag and the digest of the
 # old image, so --revert can change the tag back and pull the exact image
@@ -2057,11 +2058,11 @@ choose_upgrade() {
 # uses it. One built here is kept, since it couldn't be pulled again.
 upgrade_project() {
     local name=$1 action=$2 major=$3 project=$4 services file_list files workdir file
-    local tag="" info digest old_id
+    local tag="" info digest old_id ran_id
 
     mapfile -t services < <(awk -F '|' -v n="$name" -v p="$project" \
         '$1 == n && $6 == p {print $7}' <<<"$docker_containers" | sort -u)
-    IFS='|' read -r _ _ _ _ file_list _ _ workdir < <(awk -F '|' -v n="$name" -v p="$project" \
+    IFS='|' read -r _ ran_id _ _ file_list _ _ workdir < <(awk -F '|' -v n="$name" -v p="$project" \
         '$1 == n && $6 == p' <<<"$docker_containers" | head -n 1)
     IFS=, read -ra files <<<"$file_list"
 
@@ -2087,9 +2088,13 @@ upgrade_project() {
     fi
     old_id=$(image_id "$name")
 
-    if step "Pulling ${name%:*}:${tag:-${name##*:}} for $project" \
-        compose_run "$project" "$workdir" "$file_list" pull "${services[@]}" &&
-        step "Recreating ${services[*]} in $project" \
+    if ! step "Pulling ${name%:*}:${tag:-${name##*:}} for $project" \
+        compose_run "$project" "$workdir" "$file_list" pull "${services[@]}"; then
+        # Under the same tag, nothing has changed yet
+        if [[ -z $tag ]]; then
+            return 0
+        fi
+    elif step "Recreating ${services[*]} in $project" \
         compose_run "$project" "$workdir" "$file_list" up -d "${services[@]}"; then
         if [[ -n $digest ]]; then
             mkdir -p "$undo_run/docker"
@@ -2105,9 +2110,15 @@ upgrade_project() {
 
     if [[ -n $tag ]]; then
         set_image_tag "${name%:*}:$tag" "${name##*:}" "$workdir/.env" "${files[@]}"
-        step "Going back to $name for ${services[*]} in $project" \
-            compose_run "$project" "$workdir" "$file_list" up -d "${services[@]}"
+    elif ! docker tag "$ran_id" "$name"; then
+        warn "Could not go back to the old $name for ${services[*]} in $project"
+        return 0
     fi
+
+    # --pull missing, since "pull_policy: always" in the compose file would
+    # get the newer image again
+    step "Going back to the old $name for ${services[*]} in $project" \
+        compose_run "$project" "$workdir" "$file_list" up -d --pull missing "${services[@]}"
 }
 
 # Removes the image the services ran before their upgrade, or before
