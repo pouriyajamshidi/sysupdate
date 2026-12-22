@@ -113,7 +113,7 @@ The rest is controlled through environment variables:
 | `SYSUPDATE_GITHUB_TOKEN` | | A GitHub token, so GitHub answers more than 60 checks an hour |
 | `NO_COLOR` | | Set to anything to turn the colors off |
 
-`--toolchains` covers the toolchains that live in a home directory rather than in the system package manager. Each one is only touched if that user actually has it: `rustup`, `choosenim` (stable, devel and itself), `nimble`, `v`, `pyenv` and `uv`. `pyenv` is updated with its `pyenv update` plugin when it has one, and with `git pull` otherwise. `uv` can only update itself when it was installed with its own installer, so a `uv` from `pip` or another package manager is left alone. Running with `sudo` already picks up `$SUDO_USER`, so `--user` is mostly for `cron`.
+`--toolchains` covers the toolchains that live in a home directory rather than in the system package manager. Each one is only touched if that user actually has it: `rustup`, `choosenim` (stable, devel and itself), `nimble`, `v`, `pyenv` and `uv`. `pyenv` is updated with its `pyenv update` plugin when it has one, and with `git pull` otherwise. `uv` can only update itself when it was installed with its own installer, so a `uv` from `pip` or another package manager is left alone. While one is updated, only the last line it printed shows, next to a spinner, and then what changed, like `pyenv 2.9.0 → 2.9.1`. The rest is in the log, and if it fails, the last lines show too. Running with `sudo` already picks up `$SUDO_USER`, so `--user` is mostly for `cron`.
 
 `--caches` cleans the caches in that same user's home, again only for the tools they have. It sticks to what is safe to lose: `go clean -cache` removes the build cache, which Go rebuilds as needed, `uv cache prune` removes only the entries nothing uses anymore, and `pip cache purge` empties the pip cache. The Go module cache and the rest of the uv cache are left alone, so nothing has to be downloaded again.
 
@@ -338,7 +338,7 @@ Vacuuming done, freed 1.1G of archived journals
  TOOLCHAINS  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
  ▸ yourname: rustup update
-...
+rustc 1.89.0 → 1.90.0
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 26s  ✓ DONE
 
  SUMMARY  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

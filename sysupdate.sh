@@ -72,6 +72,7 @@ sections=0
 section_color=$cyan
 section_title=""
 user_home=""
+last_line=""
 user_bin=""
 update_packages=0
 update_snaps=0
@@ -348,6 +349,67 @@ step_done() {
     printf '%s%s%s%s%s%s%s\n' "$section_color" \
         "$(line $((line_width - ${#rest} - ${#badge})))" \
         "$bold" "$rest" "$nocolor$green$bold$reverse" "$badge" "$nocolor"
+}
+
+# Runs a noisy command with only its last line on the screen, next to a
+# spinner and how long it has been running. All of its lines go to the log.
+# If it fails, the last ones are shown too. The very last one is left in
+# last_line. With no terminal all the lines are printed, and last_line is
+# empty. The command can't ask anything, since nobody would see it.
+live() {
+    local out status=0
+
+    last_line=""
+    if ((!on_terminal)); then
+        "$@" </dev/null
+        return
+    fi
+
+    out=$(mktemp)
+    "$@" </dev/null 2>&1 | log_text | tee -a "$LOG_FILE" "$out" | spinner || status=1
+    if ((status)); then
+        show_end "$out"
+    else
+        last_line=$(sed -n 's/^[[:space:]]*\([^[:space:]]\)/\1/p' "$out" | tail -n 1)
+    fi
+    rm -f "$out"
+    return "$status"
+}
+
+# Shows the last line it was given next to a spinner, drawn again in place
+# 10 times a second, like "⠹  12s  Compiling nimble", until there are no
+# more lines. Then the line is cleared.
+spinner() {
+    local frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏) i=0 started text="" line status width
+
+    # What is left of the terminal's width after the spinner and the time
+    width=$((columns - 12))
+    started=$(uptime_seconds)
+    while true; do
+        # A status over 128 means no line came in time, so only the
+        # spinner moves on. Any other one means there are no more lines.
+        IFS= read -r -t 0.1 line
+        status=$?
+        ((status == 0 || status > 128)) || break
+        if ((status == 0)) && [[ $line == *[![:space:]]* ]]; then
+            text=${line//[[:cntrl:]]/ }
+            text=${text:0:width}
+            # Many lines at once are not all drawn, only the last one
+            read -r -t 0 && continue
+        fi
+
+        printf '\r%s%s%s %6s  %s%s%*s%s' "$section_color$bold" "${frames[i % 10]}" "$nocolor" \
+            "$(duration $(($(uptime_seconds) - started)))" "$dim" "$text" $((width - ${#text})) "" "$nocolor"
+        i=$((i + 1))
+    done
+    printf '\r%*s\r' $((columns - 1)) ""
+}
+
+# Shows the last lines of a command that failed, from the given file
+show_end() {
+    echo
+    echo "The last lines, the rest is in $LOG_FILE:"
+    tail -n 15 "$1" | sed 's/^/    /'
 }
 
 # Runs a step that cleans something, like step does, and notes how much
@@ -813,9 +875,7 @@ upgrade_debs() {
     } 4>&1 | upgrade_progress "$total" || status=1
 
     if ((status)); then
-        echo
-        echo "The last lines from apt, the rest is in $LOG_FILE:"
-        tail -n 15 "$out" | sed 's/^/    /'
+        show_end "$out"
     fi
     rm -f "$out"
     return "$status"
@@ -1162,14 +1222,48 @@ user_run() {
     su - "$TARGET_USER" -c "export PATH=\"$user_bin:\$PATH\"; $1"
 }
 
-# Runs a command as the user if they have the tool. Pass clean as the
-# third argument for a command that frees disk space.
-user_tool() {
-    local tool=$1 command=$2 runner=${3:-step}
+# Runs a command that cleans something, as the user, if they have the tool
+clean_tool() {
+    user_has "$1" && clean "$TARGET_USER: $2" user_run "$2"
+}
 
-    user_run "command -v $tool" >/dev/null 2>&1 || return 0
+user_has() {
+    user_run "command -v $1" >/dev/null 2>&1
+}
 
-    "$runner" "$TARGET_USER: $command" user_run "$command"
+# Updates a tool of the user with the given command, if they have it. The
+# third argument is the command that prints its version, if that can tell
+# what the update changed.
+update_tool() {
+    user_has "$1" && step "$TARGET_USER: $2" run_update "$2" "${3:-}"
+}
+
+# Runs the update, then says what it changed, like "pyenv 2.9.0 → 2.9.1".
+# With no command for the version, it shows the last line of the update.
+run_update() {
+    local command=$1 version=$2 name=${2%% *} before after
+
+    before=$(user_version "$version")
+    live user_run "$command" || return 1
+    after=$(user_version "$version")
+
+    if [[ -z $before || -z $after ]]; then
+        if [[ -n $last_line ]]; then
+            echo "$last_line"
+        fi
+    elif [[ $before == "$after" ]]; then
+        echo "$name $after, the same as before"
+    else
+        echo "$name $before → $(mark_change "$before" "$after")"
+    fi
+}
+
+# Prints the version in what the command says, with the commit if it ends
+# with one, like "0.5.3 8b5f1d2" for v, where the version rarely changes
+user_version() {
+    if [[ -n $1 ]]; then
+        user_run "$1" 2>/dev/null </dev/null | grep -oE '[0-9]+(\.[0-9]+)+[^ ]*( [0-9a-f]{7,}$)?' | head -n 1
+    fi
 }
 
 # Finds the home of the user whose toolchains and caches to look after, and
@@ -1194,24 +1288,24 @@ find_user() {
 update_user_tools() {
     local before=${#step_labels[@]}
 
-    user_tool rustup "rustup update"
-    user_tool choosenim "choosenim update self"
-    user_tool choosenim "choosenim update devel"
-    user_tool choosenim "choosenim update stable"
-    user_tool nimble "nimble -y install nimble"
-    user_tool v "v up"
+    update_tool rustup "rustup update" "rustc --version"
+    update_tool choosenim "choosenim update self" "choosenim --version"
+    update_tool choosenim "choosenim update devel"
+    update_tool choosenim "choosenim update stable"
+    update_tool nimble "nimble -y install nimble" "nimble --version"
+    update_tool v "v up" "v version"
 
     # "pyenv update" comes from a plugin. Without it, pyenv is a git clone.
     if grep -qx update < <(user_run "pyenv commands" 2>/dev/null); then
-        user_tool pyenv "pyenv update"
+        update_tool pyenv "pyenv update" "pyenv --version"
     elif [[ -d $user_home/.pyenv/.git ]]; then
-        user_tool git "git -C ~/.pyenv pull --ff-only"
+        update_tool git "git -C ~/.pyenv pull --ff-only" "pyenv --version"
     fi
 
     # uv can only update itself when it came from its own installer, which
     # leaves this file behind
     if [[ -f $user_home/.config/uv/uv-receipt.json ]]; then
-        user_tool uv "uv self update"
+        update_tool uv "uv self update" "uv --version"
     fi
 
     if ((${#step_labels[@]} == before)); then
@@ -1225,9 +1319,9 @@ update_user_tools() {
 clean_user_caches() {
     local before=${#step_labels[@]}
 
-    user_tool go "go clean -cache" clean
-    user_tool uv "uv cache prune" clean
-    user_tool pip "pip cache purge" clean
+    clean_tool go "go clean -cache"
+    clean_tool uv "uv cache prune"
+    clean_tool pip "pip cache purge"
 
     if ((${#step_labels[@]} == before)); then
         echo "No go, uv or pip found for $TARGET_USER"
