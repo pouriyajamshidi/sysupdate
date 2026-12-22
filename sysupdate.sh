@@ -73,6 +73,7 @@ fi
 failures=0
 parts=()
 question_number=""
+answer_all=""
 no_gap=0
 revert_last=0
 list_only=0
@@ -256,17 +257,28 @@ same_major() {
 # Asks a yes or no question. With --yes the answer is always yes. With no
 # terminal to ask, like when run from cron, the answer is no. Given what a
 # third answer, d, does, like "delete it", that one can be picked too, and
-# returns 2. What d does has to be said before the question.
+# returns 2. What d does has to be said before the question. An answer given
+# to ask_all counts here too.
 ask() {
     local other=${2-} question answer
 
     question="$(question_mark) $1 [y/N${other:+/d}]"
+
+    # A no to all needs no line for each one
+    if [[ $answer_all == n ]]; then
+        return 1
+    fi
 
     question_gap
     if ((assume_yes)); then
         echo "$question y (--yes)"
         return 0
     fi
+
+    case $answer_all in
+    y) echo "$question y (to all)" && return 0 ;;
+    d) echo "$question d (to all)" && return 2 ;;
+    esac
 
     if [[ ! -t 0 ]]; then
         echo "$question n (no terminal to ask, see --yes)"
@@ -285,6 +297,38 @@ ask() {
         question="    Please type y or n${other:+ or d}:"
     done
     return 1
+}
+
+# Asks once about all the questions that follow, so there is no need to
+# answer each one. Gets how many follow, the question, and what a third
+# answer, d, does, if there is one. Enter means to ask each one. The answer,
+# y, n, d or empty, goes in answer_all, which a loop that asks makes its own.
+ask_all() {
+    local count=$1 other=${3-} question answer
+
+    answer_all=""
+    if ((count < 2 || assume_yes)) || [[ ! -t 0 ]]; then
+        return 0
+    fi
+
+    question_gap
+    question="$(question_mark) $2 [y/n${other:+/d}, Enter to ask each]"
+    while read -rp "$question " answer; do
+        case ${answer,,} in
+        y | yes) answer_all=y && return 0 ;;
+        n | no) answer_all=n && return 0 ;;
+        '') return 0 ;;
+        d) [[ -n $other ]] && answer_all=d && return 0 ;;
+        esac
+        question="    Please type y, n${other:+, d} or just Enter:"
+    done
+}
+
+# Like ask, but a yes to all does not count, for what is too risky to do
+# without asking about it on its own, like moving to a new major version
+ask_anyway() {
+    local answer_all=${answer_all#y}
+    ask "$@"
 }
 
 # The badge a question starts with, then its number if it is one of many,
@@ -317,9 +361,14 @@ can_ask_each() {
 # Asks to pick one of two choices. Returns 1 or 2 for the one picked, or
 # 0 for neither. With --yes the answer is 1. With no terminal to ask, like
 # when run from cron, the answer is neither. Given what a third choice, d,
-# does, like "delete it", that one can be picked too, and returns 3.
+# does, like "delete it", that one can be picked too, and returns 3. A yes
+# to ask_all is the same as 1.
 pick() {
     local other=${4-} choices="1/2/N" question answer
+
+    if [[ $answer_all == n ]]; then
+        return 0
+    fi
 
     question_gap
     printf '%s %s\n    1) %s\n    2) %s\n' "$(question_mark)" "$1" "$2" "$3"
@@ -332,6 +381,11 @@ pick() {
         echo "    [$choices] 1 (--yes)"
         return 1
     fi
+
+    case $answer_all in
+    y) echo "    [$choices] 1 (to all)" && return 1 ;;
+    d) echo "    [$choices] d (to all)" && return 3 ;;
+    esac
 
     if [[ ! -t 0 ]]; then
         echo "    [$choices] n (no terminal to ask, see --yes)"
@@ -697,6 +751,9 @@ What to run:
   -l, --list        only show what has a newer version out: system
                     packages, snaps, flatpaks, GitHub tools and Docker
                     images (nothing is changed)
+
+When there is more than one GitHub tool or Docker image to ask about, it
+first asks once for all of them. Press Enter there to be asked each one.
 
 Settings:
   -u, --user USER   whose toolchains and caches to look after
@@ -1735,13 +1792,14 @@ checksums_url() {
 # then comes from somewhere else.
 upgrade_github_tools() {
     local upgrade command path version latest url sums from major
-    local i=0 upgraded=0 question_number no_gap=0
+    local i=0 upgraded=0 question_number="" answer_all no_gap=0
 
     if ((${#github_upgrades[@]} == 0)); then
         return 0
     fi
 
     can_ask_each "GitHub tools" || return 0
+    ask_all "${#github_upgrades[@]}" "Upgrade all, but ask about new major versions and tools from apt or dnf?"
 
     for upgrade in "${github_upgrades[@]}"; do
         IFS='|' read -r command path version latest url sums from <<<"$upgrade"
@@ -1756,7 +1814,7 @@ upgrade_github_tools() {
                 echo "Not installing $command $latest from GitHub: it came from $from, and --yes never changes that"
                 continue
             fi
-            ask "$command $version came from $from, a newer release is on GitHub. Install $latest$major in /usr/local/bin? The $from copy stays." || continue
+            ask_anyway "$command $version came from $from, a newer release is on GitHub. Install $latest$major in /usr/local/bin? The $from copy stays." || continue
             step "Installing $command $latest from GitHub" upgrade_github_tool "$command" "/usr/local/bin/$command" "$latest" "$url" "$sums" &&
                 upgraded=$((upgraded + 1))
             continue
@@ -1769,7 +1827,7 @@ upgrade_github_tools() {
             echo "Not upgrading $command to $latest: --yes never says yes to a new major version"
             continue
         else
-            ask "Upgrade $command from $version to $latest, a new major version?" || continue
+            ask_anyway "Upgrade $command from $version to $latest, a new major version?" || continue
         fi
 
         step "Upgrading $command to $latest" upgrade_github_tool "$command" "$path" "$latest" "$url" "$sums" &&
@@ -2470,7 +2528,7 @@ edit_file() {
 #
 # When there is both an upgrade in the same major (or a rebuild) and a new
 # major version, you pick one. A new major version can break things, so
-# --yes never says yes to it.
+# neither --yes nor a yes to all says yes to it.
 # shellcheck disable=SC2034 # chosen is the caller's variable
 choose_upgrade() {
     local -n chosen=$1
@@ -2500,7 +2558,7 @@ choose_upgrade() {
         echo "Not upgrading $name to $major$where: --yes never says yes to a new major version"
         return 1
     else
-        ask "Upgrade $name to $major, a new major version$where?" "$other" || return
+        ask_anyway "Upgrade $name to $major, a new major version$where?" "$other" || return
         chosen=$major
     fi
 }
@@ -2706,12 +2764,18 @@ compose_run() {
 # is given.
 upgrade_images() {
     local upgrade name action major projects project skipped container unused=()
+    local count answer_all
 
     if ((${#image_upgrades[@]} == 0)); then
         return 0
     fi
 
     can_ask_each "images" || return 0
+
+    # Each project is asked about on its own, also when they share an image
+    count=$(awk -F '|' 'NR == FNR {newer[$1]; next} $1 in newer && $6 != "" {print $1, $6}' \
+        <(printf '%s\n' "${image_upgrades[@]}") <(echo "$docker_containers") | sort -u | wc -l)
+    ask_all "$count" "Upgrade all services, but ask about new major versions?"
 
     for upgrade in "${image_upgrades[@]}"; do
         IFS='|' read -r name action major <<<"$upgrade"
@@ -2745,7 +2809,7 @@ upgrade_images() {
 # in image_upgrades
 upgrade_unused_images() {
     local upgrade name action major container id left=()
-    local i=0 question_number no_gap=1
+    local i=0 question_number="" answer_all no_gap=1
 
     docker_containers=$(list_containers)
     for upgrade in "$@"; do
@@ -2767,6 +2831,7 @@ upgrade_unused_images() {
 
     echo
     echo "No container uses these. An upgrade removes the old image, d deletes it."
+    ask_all "${#left[@]}" "Upgrade all, but ask about new major versions? d deletes all." "delete it"
     for upgrade in "${left[@]}"; do
         IFS='|' read -r name action major <<<"$upgrade"
         i=$((i + 1))
@@ -2879,7 +2944,7 @@ from_registry() {
 # Asks before deleting each image no container uses. --yes never deletes
 # one, since an image built here can't be pulled again.
 remove_unused_images() {
-    local unused name i=0 question_number no_gap=0
+    local unused name i=0 question_number="" answer_all no_gap=0 ask
 
     if ((${#unused_images[@]} == 0)); then
         return 0
@@ -2894,11 +2959,17 @@ remove_unused_images() {
         return 0
     fi
 
+    ask_all "${#unused_images[@]}" "Delete all, but ask about the ones built here?"
+
     for unused in "${unused_images[@]}"; do
         name=${unused%%|*}
+        ask=ask
+        if [[ $unused == *"built here"* ]]; then
+            ask=ask_anyway
+        fi
         i=$((i + 1))
         question_number=$i/${#unused_images[@]}
-        if ask "Delete $name (${unused#*|})?"; then
+        if "$ask" "Delete $name (${unused#*|})?"; then
             clean "Deleting $name" docker rmi "$name"
         fi
     done

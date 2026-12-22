@@ -91,6 +91,9 @@ What to run:
                     packages, snaps, flatpaks, GitHub tools and Docker
                     images (nothing is changed)
 
+When there is more than one GitHub tool or Docker image to ask about, it
+first asks once for all of them. Press Enter there to be asked each one.
+
 Settings:
   -u, --user USER   whose toolchains and caches to look after
                     (default: $SUDO_USER)
@@ -112,6 +115,14 @@ The rest is controlled through environment variables:
 | `SYSUPDATE_GITHUB_LIST` | `/etc/sysupdate/github` | The tools to keep up to date from their GitHub releases |
 | `SYSUPDATE_GITHUB_TOKEN` | | A GitHub token, so GitHub answers more than 60 checks an hour |
 | `NO_COLOR` | | Set to anything to turn the colors off |
+
+When there is more than one GitHub tool or Docker image to ask about, the first question is about all of them, so you don't have to answer each one:
+
+```text
+ ?  Upgrade all services, but ask about new major versions? [y/n, Enter to ask each]
+```
+
+`y` says yes to all, `n` skips them all, and Enter asks about each one. For images no container uses, `d` deletes them all. After `y` it still asks about the risky ones: a new major version with no smaller upgrade, a GitHub tool that came from apt or dnf, and deleting an image that was built here. If an image has both a smaller upgrade and a new major version, `y` takes the smaller one.
 
 `--toolchains` covers the toolchains that live in a home directory rather than in the system package manager. Each one is only touched if that user actually has it: `rustup`, `choosenim` (stable, devel and itself), `nimble`, `v`, `pyenv` and `uv`. `pyenv` is updated with its `pyenv update` plugin when it has one, and with `git pull` otherwise. `uv` can only update itself when it was installed with its own installer, so a `uv` from `pip` or another package manager is left alone. While one is updated, only the last line it printed shows, next to a spinner, and then what changed, like `pyenv 2.9.0 → 2.9.1`. The rest is in the log, and if it fails, the last lines show too. Running with `sudo` already picks up `$SUDO_USER`, so `--user` is mostly for `cron`.
 
@@ -137,6 +148,7 @@ lazygit  up to date (0.67.0)
 
 2 newer, 1 could not be checked, 2 up to date
 
+ ?  Upgrade all, but ask about new major versions and tools from apt or dnf? [y/n, Enter to ask each]
  ?  1/2 Upgrade btop from 1.4.7 to 1.4.8? [y/N] n
  ?  2/2 Upgrade hugo from 0.169.0 to 0.171.1? [y/N] y
 ```
@@ -190,6 +202,7 @@ sudo sysupdate --upgrade-images
 ```
 
 ```text
+ ?  Upgrade all services, but ask about new major versions? [y/n, Enter to ask each]
  ?  Upgrade grafana/grafana:12.1.0 for grafana in monitoring (/opt/monitoring/compose.yml) to:
     1) 12.3.2
     2) 13.0.1, a new major version
@@ -198,6 +211,7 @@ sudo sysupdate --upgrade-images
  ?  Pull the newer debian:bookworm-slim for builder in tools (/opt/tools/compose.yml)? [y/N] y
 
 No container uses these. An upgrade removes the old image, d deletes it.
+ ?  Upgrade all, but ask about new major versions? d deletes all. [y/n/d, Enter to ask each]
  ?  1/2 Upgrade grafana/loki:3.7.8 to 3.7.11? [y/N/d] n
  ?  2/2 Upgrade python:3.12-slim-bookworm to 3.13-slim-bookworm? [y/N/d] d
 ```
@@ -227,6 +241,7 @@ sudo sysupdate --unused-images
 backup:latest                        412MB, made 3 months ago, built here: can't be pulled again
 ghcr.io/gethomepage/homepage:v2.4.0  263MB, made 5 months ago, older than v2.9.1, which is here
 
+ ?  Delete all, but ask about the ones built here? [y/n, Enter to ask each]
  ?  1/2 Delete backup:latest (412MB, made 3 months ago, built here: can't be pulled again)? [y/N] n
  ?  2/2 Delete ghcr.io/gethomepage/homepage:v2.4.0 (263MB, made 5 months ago, older than v2.9.1, which is here)? [y/N] y
 ```
