@@ -2680,9 +2680,11 @@ put_back_image() {
 # Each run keeps a copy of what it changes in a folder of its own, named
 # after when it started, so --revert can put it back. If a run started in
 # the same second, its folder is there already, so wait for the next one.
+# A run stopped with Ctrl-C can leave an empty folder, which is removed.
 prepare_undo() {
     mkdir -p "$UNDO_DIR"
     chmod 700 "$UNDO_DIR"
+    find "$UNDO_DIR" -mindepth 1 -maxdepth 1 -type d -empty -delete
 
     undo_run=$UNDO_DIR/$(date +%F_%H-%M-%S)
     until mkdir "$undo_run" 2>/dev/null; do
@@ -2729,7 +2731,7 @@ finish_undo() {
 
 # Prints the folder of each run that saved something, oldest first
 saved_runs() {
-    find "$UNDO_DIR" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort
+    find "$UNDO_DIR" -mindepth 1 -maxdepth 1 -type d ! -empty 2>/dev/null | sort
 }
 
 # prepare_log looks for the "sysupdate - " line to tell runs apart
