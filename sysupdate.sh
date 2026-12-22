@@ -3370,6 +3370,7 @@ main() {
     trap '' HUP
 
     # The log gets no colors, and only the last drawing of a progress bar.
+    # dpkg ends its lines with \r\n, so that \r is taken off first.
     # The Enter typed after an answer is not part of the output, so the log
     # needs a line break before a question that follows another one.
     {
@@ -3380,7 +3381,7 @@ main() {
         else
             run
         fi
-    } 2>&1 | tee --output-error=warn >(sed -u 's/.*\r//; s/\x1b\[[0-9;]*m//g; s/\x1b(B//g; s/\([]:]\) \( ?  \)/\1\n\2/g' >>"$LOG_FILE")
+    } 2>&1 | tee --output-error=warn >(sed -u 's/\r$//; s/.*\r//; s/\x1b\[[0-9;]*m//g; s/\x1b(B//g; s/\([]:]\) \( ?  \)/\1\n\2/g' >>"$LOG_FILE")
     exit "${PIPESTATUS[0]}"
 }
 
