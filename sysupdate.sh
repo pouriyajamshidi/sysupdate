@@ -678,14 +678,12 @@ update_debian() {
 }
 
 # Keeps a copy of the installed version of each package in the run's
-# packages folder, so --revert can put it back. The copy comes from apt's
-# cache, or is downloaded, or is rebuilt from the installed files with
-# dpkg-repack. An old version often can't be downloaded anymore, since the
-# package sources only list the newest one, so dpkg-repack is installed if
-# it is missing. Which packages were only installed because others need
+# packages folder, so --revert can put it back. As many are made at the
+# same time as there are CPUs, up to 8. dpkg-repack is installed if it is
+# missing, since save_deb often needs it. Which packages were only installed because others need
 # them is noted too, so --revert can mark them that way again.
 save_debs() {
-    local dir=$undo_run/packages name version arch file count=0 out missing=()
+    local dir=$undo_run/packages cpus results out missing
 
     mkdir -p "$dir"
 
@@ -702,29 +700,35 @@ save_debs() {
         fi
     fi
 
-    # An empty line keeps the bar from running into the step's heading,
-    # which is in the same color
-    ((on_terminal)) && echo
-    for name in "$@"; do
-        count=$((count + 1))
-        progress "$count" "$#" "$name"
-        read -r version arch < <(dpkg-query -W -f '${Version} ${Architecture}\n' "$name" 2>/dev/null) || continue
-        file=${name%:*}_${version//:/%3a}_$arch.deb
-
-        if ! cp "/var/cache/apt/archives/$file" "$dir/" 2>/dev/null &&
-            ! (cd "$dir" && apt-get download -qq "${name%:*}:$arch=$version" 2>/dev/null) &&
-            ! (cd "$dir" && dpkg-repack "$name" >/dev/null 2>&1); then
-            missing+=("$name")
-        fi
-    done
-    progress "$#" "$#" ""
-    ((on_terminal)) && echo
+    cpus=$(nproc)
+    results=$(mktemp -d)
+    at_once $((cpus < 8 ? cpus : 8)) "$results" save_deb "$@"
+    mapfile -t missing < <(cat "$results"/* | sort)
+    rm -rf "$results"
 
     echo "Kept copies of $(($# - ${#missing[@]})) package(s) in $dir ($(du -sh "$dir" | cut -f 1) in all)"
     if ((${#missing[@]})); then
         printf '%s\n' "${missing[@]}" >>"$dir/missing"
         warn "Could not keep a copy of ${missing[*]}, so --revert can't put them back"
     fi
+}
+
+# Keeps a copy of one package for save_debs, and prints its name if that
+# fails. The copy comes from apt's cache, or is downloaded, or is rebuilt
+# from the installed files with dpkg-repack. An old version often can't be
+# downloaded anymore, since the package sources only list the newest one.
+# The rebuilt ones are packed lightly, which is much faster and takes only
+# a bit more space.
+save_deb() {
+    local name=$1 dir=$undo_run/packages version arch file
+
+    read -r version arch < <(dpkg-query -W -f '${Version} ${Architecture}\n' "$name" 2>/dev/null) || return 0
+    file=${name%:*}_${version//:/%3a}_$arch.deb
+
+    cp "/var/cache/apt/archives/$file" "$dir/" 2>/dev/null ||
+        (cd "$dir" && apt-get download -qq "${name%:*}:$arch=$version") >/dev/null 2>&1 ||
+        (cd "$dir" && dpkg-repack --deb-option=-Zxz --deb-option=-z1 "$name") >/dev/null 2>&1 ||
+        echo "$name"
 }
 
 # Shows how far a long loop has come, on one line that is drawn again in
