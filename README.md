@@ -271,7 +271,7 @@ What can be put back:
 | Your user | `rustup`, `choosenim`, `nimble`, `v`, `pyenv`, `uv` | Go build cache, unused uv cache, pip cache |
 | Docker | - | stopped containers, dangling images, unused networks, build cache, anonymous volumes, images no container uses |
 
-On Debian, before upgrading, it shows a table of the packages that will change, with their old and new versions and download size, much like `nala` does. While they are upgraded, a progress bar shows instead of the hundreds of lines apt prints. Those are in the log, and warnings and errors still show. With no terminal, like from `cron`, there is no bar and all the lines are printed. If an earlier install was cut short, like by a power cut, apt refuses to do anything with "dpkg was interrupted". sysupdate then first runs `dpkg --configure -a` and `apt-get install -f` to finish it.
+On Debian, before upgrading, it shows a table of the packages that will change, with their old and new versions and download size, much like `nala` does. The ones that fix a security problem come first, with a red dot. While they are upgraded, a progress bar shows instead of the hundreds of lines apt prints. Those are in the log, and warnings and errors still show. With no terminal, like from `cron`, there is no bar and all the lines are printed. If an earlier install was cut short, like by a power cut, apt refuses to do anything with "dpkg was interrupted". sysupdate then first runs `dpkg --configure -a` and `apt-get install -f` to finish it.
 
 If a reboot is required afterwards, it says so and asks when to reboot. Pick now, in 5 minutes, in 1 hour or 03:00 at night, or type a time the way you would with `at`: `now`, `18:30`, `+30` (minutes), `+2 hours` or `tomorrow 04:00`. A time of day that has passed today means tomorrow. Press Enter to skip it. The reboot is scheduled with `shutdown`, so `shutdown -c` cancels it. With `--reboot WHEN` it does not ask and reboots at that time, which is how to let a `cron` run reboot. Without it, with `--yes` or from `cron`, it does not ask and does not reboot. If DKMS is installed, it also checks that every DKMS module (such as the NVIDIA driver) is built for the newest kernel, so you find out before rebooting instead of after.
 
@@ -294,9 +294,9 @@ Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 4s  ✓ DONE
 
  ▸ Checking what will change
-Upgrading 7 package(s):
+Upgrading 7 package(s), ● 1 for security:
+● libssl3t64  3.0.13-0ubuntu3.16  → 3.0.13-0ubuntu3.18     1.9 MB
   bsdutils    1:2.39.3-9ubuntu6.6 → 1:2.39.3-9ubuntu6.7     97 KB
-  libssl3t64  3.0.13-0ubuntu3.16  → 3.0.13-0ubuntu3.18     1.9 MB
   ...
 
 Download size: 3.6 MB

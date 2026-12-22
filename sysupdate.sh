@@ -690,7 +690,8 @@ apt_get() {
 # Shows what the upgrade will do before it starts, like nala: a table of
 # the packages with their old and new versions and download size. apt
 # lists them in a dry run, and --print-uris gives the size of each file
-# it still has to download. The dry run is put in the variable named
+# it still has to download. Packages that fix a security problem come
+# first, with a red dot. The dry run is put in the variable named
 # first, so update_debian can use it again instead of asking apt a second
 # time. It is left empty if apt can't do the dry run.
 show_upgrades() {
@@ -701,7 +702,7 @@ show_upgrades() {
     dry_run=$out
     files=$(apt-get --print-uris -qq full-upgrade) || return 1
 
-    awk -v bold="$bold" -v dim="$dim" -v green="$green" -v reset="$nocolor" '
+    awk -v bold="$bold" -v dim="$dim" -v green="$green" -v red="$red" -v reset="$nocolor" '
     function human(bytes) {
         if (bytes == "") return ""
         if (bytes >= 1e9) return sprintf("%.1f GB", bytes / 1e9)
@@ -727,7 +728,10 @@ show_upgrades() {
         match($0, /\[[^]]+\]\)/)
         arch = substr($0, RSTART + 1, RLENGTH - 3)
         sub(/:.*/, "", name)
-        add(old == "" ? "install" : "upgrade", $2, old, new, human(size[name "_" arch]))
+        # The repo is like Ubuntu:24.04/noble-security, or
+        # Debian-Security:13/stable-security. There can be more than one.
+        security = /\/[^ ,]*-security[ ,]|Debian-Security:/
+        add(old == "" ? "install" : "upgrade", $2, old, new, human(size[name "_" arch]), security)
         next
     }
 
@@ -742,19 +746,24 @@ show_upgrades() {
     in_kept && /^  / { for (i = 1; i <= NF; i++) kept = kept " " $i; kept_count += NF; next }
     { in_kept = 0 }
 
-    function add(group, name, old, new, size) {
+    # A row starts with 0 for a security fix and 1 for the others, so they
+    # are sorted first
+    function add(group, name, old, new, size, security) {
         rows++
         row_group[rows] = group
-        row[rows] = name SUBSEP old SUBSEP new SUBSEP size
+        row[rows] = !security SUBSEP name SUBSEP old SUBSEP new SUBSEP size
         count[group]++
+        fixes[group] += security
         if (length(name) > w1) w1 = length(name)
         if (length(old) > w2) w2 = length(old)
         if (length(new) > w3) w3 = length(new)
     }
 
-    function show(group, title,   i, j, n, k, order, f, arrow, cut) {
+    function show(group, title,   i, j, n, k, order, f, arrow, cut, dot) {
         if (!count[group]) return
-        printf "%s%s %d package(s):%s\n", bold, title, count[group], reset
+        printf "%s%s %d package(s)%s", bold, title, count[group], reset
+        if (fixes[group]) printf ", %s● %d for security%s", red bold, fixes[group], reset
+        print ":"
         # Sorts the rows of the group by name, since apt gives them in the
         # order it installs them
         n = 0
@@ -767,13 +776,14 @@ show_upgrades() {
         }
         for (i = 1; i <= n; i++) {
             split(row[order[i]], f, SUBSEP)
-            arrow = (f[2] != "" && f[3] != "") ? "→" : " "
+            dot = (f[1] == 0) ? red bold "●" reset : " "
+            arrow = (f[3] != "" && f[4] != "") ? "→" : " "
             # The part of the new version that stays the same is plain,
             # the part that changes is bold green
-            cut = changed_from(f[2], f[3])
-            printf "  %-*s  %-*s %s%s%s %s%s%s%s%*s  %8s\n", w1, f[1], w2, f[2],
-                dim, arrow, reset, substr(f[3], 1, cut - 1), green bold,
-                substr(f[3], cut), reset, w3 - length(f[3]), "", f[4]
+            cut = changed_from(f[3], f[4])
+            printf "%s %-*s  %-*s %s%s%s %s%s%s%s%*s  %8s\n", dot, w1, f[2], w2, f[3],
+                dim, arrow, reset, substr(f[4], 1, cut - 1), green bold,
+                substr(f[4], cut), reset, w3 - length(f[4]), "", f[5]
         }
         print ""
     }
