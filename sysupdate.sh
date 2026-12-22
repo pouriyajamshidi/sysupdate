@@ -23,6 +23,13 @@ TARGET_USER=${SYSUPDATE_USER:-${SUDO_USER:-}}
 GITHUB_LIST=${SYSUPDATE_GITHUB_LIST:-/etc/sysupdate/github}
 UNDO_DIR=/var/lib/sysupdate/undo
 
+# cron sets no language, and then bash counts a character like ━ as 3, which
+# makes the lines across the screen too short
+one_character=━
+if ((${#one_character} != 1)); then
+    { LC_CTYPE=C.UTF-8; } 2>/dev/null
+fi
+
 if [[ -t 1 ]]; then
     on_terminal=1
 else
