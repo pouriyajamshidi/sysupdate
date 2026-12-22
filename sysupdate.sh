@@ -1333,19 +1333,24 @@ install_release() {
 
 # Checks the file against the release's checksums. A release with none,
 # or none for this file, can't be checked, so the file is let through,
-# but it says so.
+# but it says so. If there are checksums but they can't be downloaded,
+# the file is not let through.
 check_sum() {
-    local file=$1 url=$2 sums=$3 name=${2##*/} want got
+    local file=$1 url=$2 sums=$3 name=${2##*/} list want got
 
     if [[ -z $sums ]]; then
         echo "The release has no checksums, so the download is not checked"
         return 0
     fi
 
+    if ! list=$(curl -fsSL --max-time 30 "$sums"); then
+        echo "Could not download ${sums##*/} to check the download, so it is not installed"
+        return 1
+    fi
+
     # Lines look like "<sum>  <name>" or "<sum> *<name>", or just the sum
     # in a file for this one file only, like ripgrep's .sha256 files
-    want=$(curl -fsSL --max-time 30 "$sums" |
-        awk -v n="$name" '{f = $NF; sub(/^\*/, "", f); sub(/^.*\//, "", f)} NF == 1 || f == n {print $1; exit}' |
+    want=$(awk -v n="$name" '{f = $NF; sub(/^\*/, "", f); sub(/^.*\//, "", f)} NF == 1 || f == n {print $1; exit}' <<<"$list" |
         grep -oiE '^[0-9a-f]{64}$') || {
         echo "No sha256 for $name in ${sums##*/}, so the download is not checked"
         return 0
