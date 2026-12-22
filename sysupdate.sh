@@ -2178,14 +2178,15 @@ list_containers() {
         }'
 }
 
-# Prints the containers made from the image. The compose file each came
-# from is shown when an upgrade is offered, to keep this list short. A
-# container still running an older copy of the image, from before the last
-# pull, is pointed out.
+# Ends the line of an image with the containers made from it, if any, like
+# "used by web, db (exited)", after a gap that lines them up. The compose
+# file each came from is shown when an upgrade is offered, to keep this list
+# short. A container still running an older copy of the image, from before
+# the last pull, is pointed out.
 # A name pinned by digest, like nginx:1.27@sha256:..., may not be known to
 # docker image inspect, and needs no such note anyway.
 image_containers() {
-    local name=$1 id ref image_id container state note
+    local name=$1 gap=$2 id ref image_id container state note used=""
 
     id=$(image_id "$name")
 
@@ -2195,18 +2196,27 @@ image_containers() {
         fi
 
         note=""
-        if [[ -n $id && $image_id != "$id" ]]; then
-            note=", uses an older copy: recreate it"
+        if [[ $state != running ]]; then
+            note=$state
         fi
-        printf '    %s (%s%s)\n' "$container" "$state" "$note"
+        if [[ -n $id && $image_id != "$id" ]]; then
+            note+="${note:+, }older copy: recreate it"
+        fi
+        used+="${used:+, }$cyan$bold$container$nocolor${note:+ $yellow($note)$nocolor}"
     done <<<"$docker_containers"
+
+    if [[ -n $used ]]; then
+        printf '%*s  %sused by%s %s' "$gap" "" "$dim" "$nocolor" "$used"
+    fi
+    echo
 }
 
 # Shows which images on this machine have a newer version out, and which
 # containers use them. Nothing is pulled here: it only notes the upgrades
 # it found, for upgrade_images to offer with --upgrade-images.
 check_images() {
-    local images i width=0 results message action major color pinned ref messages=()
+    local images i width=0 message_width=0 results message action major color pinned ref messages=()
+    local pinned_message="pinned by digest, not checked"
 
     mapfile -t images < <(docker images --format '{{.Repository}}:{{.Tag}}' |
         grep -v '<none>' | sort -u)
@@ -2217,6 +2227,9 @@ check_images() {
         messages+=("$(sed -n 1p "$results/$i")")
         if ((${#images[i]} > width)); then
             width=${#images[i]}
+        fi
+        if ((${#messages[i]} > message_width)); then
+            message_width=${#messages[i]}
         fi
     done
 
@@ -2232,6 +2245,9 @@ check_images() {
         if ((${#ref} - 52 > width)); then
             width=$((${#ref} - 52))
         fi
+        if ((${#pinned_message} > message_width)); then
+            message_width=${#pinned_message}
+        fi
     done
 
     # Each answer is a line to show, then what an upgrade in the same major
@@ -2241,8 +2257,8 @@ check_images() {
         { read -r message; read -r action; read -r major; } <"$results/$i"
 
         color=$(message_color "$message")
-        printf '%-*s  %s%s%s\n' "$width" "${images[i]}" "$color" "$(mark_tag_change "$message" "$color")" "$nocolor"
-        image_containers "${images[i]}"
+        printf '%-*s  %s%s%s' "$width" "${images[i]}" "$color" "$(mark_tag_change "$message" "$color")" "$nocolor"
+        image_containers "${images[i]}" $((message_width - ${#message}))
 
         if [[ -z $action && -z $major ]]; then
             continue
@@ -2257,8 +2273,8 @@ check_images() {
     done
 
     for ref in "${pinned[@]}"; do
-        printf '%-*s  %s%s%s\n' "$width" "${ref:0:${#ref}-52}" "$dim" "pinned by digest, not checked" "$nocolor"
-        image_containers "$ref"
+        printf '%-*s  %s%s%s' "$width" "${ref:0:${#ref}-52}" "$dim" "$pinned_message" "$nocolor"
+        image_containers "$ref" $((message_width - ${#pinned_message}))
     done
 
     rm -rf "$results"
