@@ -4,18 +4,18 @@
 
 # sysupdate
 
-sysupdate is a Bash script that updates your [Linux servers, workstations and IoT devices](#supported-operating-systems) and then cleans up what the update leaves behind: unused packages, orphans, residual configuration files, superseded snap revisions, unused Flatpak runtimes and an ever-growing systemd journal.
+sysupdate is a Bash script that updates [Linux servers, workstations and IoT devices](#supported-operating-systems) and cleans up what the update leaves behind: unused packages, orphans, leftover config files, old snap revisions, unused Flatpak runtimes, and the systemd journal.
 
-It picks the right package manager for the running system, skips anything that is not installed and keeps going when a single step fails, so it is safe to run unattended from `cron` or a systemd timer. Every step is logged to `/var/log/sysupdate.txt` and the exit code is non-zero if any step failed.
+It picks the right package manager automatically, skips anything not installed, and keeps going if one step fails. Everything is logged to `/var/log/sysupdate.txt`, and the exit code is non-zero if any step failed.
 
-This script has been running on over a dozen different servers and workstations for a couple of years now and never caused any issues, however, **please be wise and cautious** when using it.
+This script has been running on over a dozen servers and workstations for a couple of years without issues. Still, **be careful** when running it.
 
 ## What a run looks like
 
-Each part ends its line with how far the run is, like `2/9`. That also shows in the title of the terminal's tab, so you can look at something else in the meantime.
+Each part ends its line with progress like `2/9`. The same count shows in your terminal tab title.
 
 <p align="center">
-  <img src="docs/sysupdate_demo.gif" alt="A full run of sysupdate --all in a terminal, from the system packages to the summary, with made up data">
+  <img src="docs/sysupdate_demo.gif" alt="A full run of sysupdate --all in a terminal, from system packages to the summary, with made up data">
 </p>
 
 ## Quick install
@@ -27,45 +27,73 @@ sudo chmod +x /usr/local/bin/sysupdate
 
 ## Usage
 
-Pick what to run, or use `--all` to run everything:
+Run everything:
 
 ```bash
 sudo sysupdate --all
 ```
 
-Or only some parts, like the system packages and snaps:
+Run only some parts:
 
 ```bash
 sudo sysupdate --system --snaps
 ```
 
-Or without installing it:
+Run it without installing:
 
 ```bash
 sudo ./sysupdate.sh --all
 ```
 
-With no options it only shows the help.
+With no options, it prints the help message.
 
-To only see what has a newer version out, like `apt list --upgradable` but for everything sysupdate looks after, with nothing changed:
+To only check what has updates (nothing is changed):
 
 ```bash
 sudo sysupdate --list
 ```
 
-You can also make a `cron` job to run it at the time of your liking:
+`--list` and `--revert` run on their own and cannot be combined with other action flags.
+
+### Running from cron
 
 ```cron
 0 4 * * 6 /usr/local/bin/sysupdate --all --yes --user yourname
 ```
 
-`cron` runs as root with no `$SUDO_USER`, so name the user explicitly there if you want your toolchains and caches looked after too. There is also no one there to answer questions, so `--yes` answers yes to all of them. Without it, the steps that ask first are skipped.
+- `cron` runs as root with no `$SUDO_USER`, so pass `--user` if you want your toolchains and caches updated too.
+- With `--yes`, sysupdate answers yes to prompts except risky ones (such as moving to a new major version, replacing an apt/dnf tool from GitHub, or deleting unused Docker images). Without `--yes`, steps that ask first are skipped when there is no terminal.
 
-If the terminal goes away during a run, like when an SSH connection drops, sysupdate keeps going to the end instead of stopping halfway through an upgrade. From then on there is no one to answer its questions, so it acts as if run from `cron`. Everything still goes to the log, so from a new connection you can follow it with `tail -f /var/log/sysupdate.txt`, which is also what sysupdate tells you if you start it again while it runs.
+### Dropped SSH connections
 
-To keep sysupdate itself up to date, use `--self`, which `--all` also does. It downloads sysupdate from the same address as the quick install above and, if it is not the same as yours, asks before putting it in place. It never replaces your copy with an older one, or with one that has mistakes in it. A copy in a git checkout is left alone, so use `git pull` there. The new copy is used from the next run.
+If your terminal disconnects during a run, sysupdate finishes instead of stopping halfway through. With no one left to answer prompts, it behaves like a `cron` run without `--yes`. You can reconnect and watch progress with:
 
-## Configuration
+```bash
+tail -f /var/log/sysupdate.txt
+```
+
+If you start sysupdate again while it is already running, it reminds you of that command.
+
+### Updating sysupdate itself
+
+`--self` (included in `--all`) downloads the latest script from GitHub and asks before replacing yours. It never downgrades your copy or installs a broken file. Copies inside a git checkout are left alone (use `git pull` instead). The new version takes effect on the next run.
+
+### Answering prompts in bulk
+
+When there is more than one GitHub tool or Docker image to ask about, sysupdate asks once for all of them first:
+
+```text
+ ?  Upgrade all services, but ask about new major versions? [y/n, Enter to ask each]
+```
+
+- `y`: say yes to all (still asks individually for risky items: new major versions with no smaller upgrade, GitHub tools from apt or dnf, and deleting images built locally)
+- `n`: skip all
+- `Enter`: ask one by one
+- `d` (for unused Docker images): delete all
+
+If a Docker image has both a smaller update and a new major version, `y` picks the smaller one.
+
+## Options
 
 ```text
 What to run:
@@ -117,30 +145,30 @@ Settings:
   -h, --help        show this help
 ```
 
-The rest is controlled through environment variables:
+### Environment variables
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `SYSUPDATE_LOG` | `/var/log/sysupdate.txt` | Where the run is logged |
 | `SYSUPDATE_USER` | `$SUDO_USER` | Same as `--user` |
 | `SYSUPDATE_JOURNAL_KEEP` | `14d` | How much systemd journal to keep |
-| `SYSUPDATE_GITHUB_LIST` | `/etc/sysupdate/github` | The tools to keep up to date from their GitHub releases |
-| `SYSUPDATE_GITHUB_TOKEN` | | A GitHub token, so GitHub answers more than 60 checks an hour |
-| `NO_COLOR` | | Set to anything to turn the colors off |
+| `SYSUPDATE_GITHUB_LIST` | `/etc/sysupdate/github` | List of GitHub release tools to update |
+| `SYSUPDATE_GITHUB_TOKEN` | | GitHub token to raise the 60 checks/hour limit |
+| `NO_COLOR` | | Set to anything to turn colors off |
 
-When there is more than one GitHub tool or Docker image to ask about, the first question is about all of them, so you don't have to answer each one:
+## Toolchains and caches
 
-```text
- ?  Upgrade all services, but ask about new major versions? [y/n, Enter to ask each]
-```
+Both flags use `--user` (which defaults to `$SUDO_USER` under `sudo`, so `--user` is mostly for `cron`). Only tools the user actually has are touched.
 
-`y` says yes to all, `n` skips them all, and Enter asks about each one. For images no container uses, `d` deletes them all. After `y` it still asks about the risky ones: a new major version with no smaller upgrade, a GitHub tool that came from apt or dnf, and deleting an image that was built here. If an image has both a smaller upgrade and a new major version, `y` takes the smaller one.
+- `--toolchains`: updates `rustup`, `choosenim` (stable, devel, and itself), `nimble`, `v`, `pyenv`, and `uv`.
+  - `pyenv` uses its `pyenv update` plugin if installed, otherwise `git pull`.
+  - `uv` only updates itself if installed with its own installer; copies from `pip` or another package manager are skipped.
+  - While updating, a spinner shows the last output line, followed by the version change (like `pyenv 2.9.0 → 2.9.1`). Full output goes to the log, and the last lines are printed on failure.
+- `--caches`: removes only data that is safe to lose: `go clean -cache`, `uv cache prune`, and `pip cache purge`. The Go module cache and active uv cache entries are kept.
 
-`--toolchains` covers the toolchains that live in a home directory rather than in the system package manager. Each one is only touched if that user actually has it: `rustup`, `choosenim` (stable, devel and itself), `nimble`, `v`, `pyenv` and `uv`. `pyenv` is updated with its `pyenv update` plugin when it has one, and with `git pull` otherwise. `uv` can only update itself when it was installed with its own installer, so a `uv` from `pip` or another package manager is left alone. While one is updated, only the last line it printed shows, next to a spinner, and then what changed, like `pyenv 2.9.0 → 2.9.1`. The rest is in the log, and if it fails, the last lines show too. Running with `sudo` already picks up `$SUDO_USER`, so `--user` is mostly for `cron`.
+## GitHub tools
 
-`--caches` cleans the caches in that same user's home, again only for the tools they have. It sticks to what is safe to lose: `go clean -cache` removes the build cache, which Go rebuilds as needed, `uv cache prune` removes only the entries nothing uses anymore, and `pip cache purge` empties the pip cache. The Go module cache and the rest of the uv cache are left alone, so nothing has to be downloaded again.
-
-Many tools, like `lazygit`, `btop` or `hwatch`, are installed by downloading them from their GitHub releases, so no package manager keeps them up to date. List them in `/etc/sysupdate/github`, one per line, and `--github` tells you which ones have a newer release out, then offers to upgrade them:
+List tools installed from GitHub releases in `/etc/sysupdate/github` (one per line):
 
 ```text
 # owner/repo          command (if not named like the repo)   file pattern
@@ -150,6 +178,8 @@ aristocratos/btop
 BurntSushi/ripgrep    rg
 gohugoio/hugo         hugo   ^hugo_extended_.*_linux-amd64\.tar\.gz$
 ```
+
+Running `sudo sysupdate --github` checks those tools and offers to upgrade them:
 
 ```text
 btop     1.4.7 → 1.4.8
@@ -165,25 +195,28 @@ lazygit  up to date (0.67.0)
  ?  2/2 Upgrade hugo from 0.169.0 to 0.171.1? [y/N] y
 ```
 
-Each tool is found the way you would find it, in your own folders like `~/.local/bin` first, then the system ones. If there is more than one copy, the others are listed below it, since only the first one is looked after. Its version is what it says when run with `--version`, `-V` or `version`, so a tool that says none of these shows as "could not check".
+How it works:
 
-The file to download is picked by its name: it must be for Linux and this CPU, and not a checksum or the source code. A tool that came from a `.deb` or `.rpm` gets the same kind of file. If the release has none, like shellcheck, which only has a `.tar.xz`, it shows as "came from apt, newer release on GitHub" and asks to install the new one in `/usr/local/bin`, which comes before `/usr/bin` in your `PATH`. The apt copy stays, and from then on the one in `/usr/local/bin` is kept up to date. `--yes` never does this, since the tool then comes from somewhere else. When more than one file is left, the shortest name wins, which is usually the plain build, like `gnu` over `musl`. If that is not the one you want, like for hugo where you may need the extended build, give a pattern for its name as the third column. To give a pattern, also give the command.
+- **Finding tools**: searches your user folders (like `~/.local/bin`) first, then system folders. Only the first match is managed; extra copies are listed below it. Versions are read with `--version`, `-V`, or `version`.
+- **Picking downloads**: chooses a file for Linux and your CPU (skipping checksums and source code). Tools from a `.deb` or `.rpm` get the same package type. If none exists (like `shellcheck`), it offers to install the release binary into `/usr/local/bin` while leaving the apt/dnf copy in place (`--yes` never does this).
+- **Multiple matches**: the shortest filename wins (usually the plain build, like `gnu` over `musl`). Add a regex pattern in column 3 to pick a specific build (column 2 must also be set).
+- **Safety**: verifies sha256 checksums when provided (and aborts if a checksum file exists but fails to download). Archives are unpacked and the new binary must report the new version before replacing the old one, keeping its owner and permissions. Tools in your home folder are only ever run as you, not root.
+- **Prompts and cron**: asks before each upgrade. With `--yes`, it skips new major versions and apt/dnf replacements.
+- **Rate limit**: without a token, GitHub allows 60 checks per hour (one per tool). Set `SYSUPDATE_GITHUB_TOKEN` if you hit the limit. No token permissions are needed for public releases.
 
-It asks before each upgrade, so from `cron` it does nothing unless you add `--yes`, which still never moves a tool to a new major version. The download is checked against the release's sha256 checksums when it has them, and it says so when it does not. If the checksums are there but can't be downloaded, nothing is installed. A `.deb` or `.rpm` is installed with the package manager. Anything else is unpacked, and the new program must run and say it is the new version before it takes the place of the old one, keeping its owner and permissions. A tool in your home is only ever run as you, never as root.
+## Docker
 
-Without a token, GitHub answers only 60 checks an hour, one for each tool, and then a tool shows as "could not check". If your list is long or you run it often, set `SYSUPDATE_GITHUB_TOKEN` to a GitHub token. It needs no permissions, since the releases are public.
-
-Docker cleanup can throw away something you still want, so it asks before pruning:
+### Cleanup
 
 ```bash
 sudo sysupdate --docker
 ```
 
-With `--yes` it does not ask, which is what you want from `cron`, where there is no one to answer and the answer is taken as no.
+`--docker` asks before pruning stopped containers, dangling images, unused networks, and the build cache. With `--yes`, it runs without asking (useful for `cron`). Without `--yes` and with no terminal, it skips cleanup.
 
-`--docker` only removes what Docker itself considers reclaimable: stopped containers, dangling images, unused networks and the build cache. Volumes are behind their own flag since that is where data lives. `--docker-volumes` prunes unused *anonymous* volumes and leaves named ones alone. Docker older than 23.0 also deletes named volumes with that same command, so there this step is skipped with a warning.
+`--docker-volumes` also prunes unused *anonymous* volumes (named volumes are kept). On Docker older than 23.0, the same command also deletes named volumes, so this step is skipped with a warning.
 
-To see which of your Docker images have a newer version out:
+### Checking images
 
 ```bash
 sudo sysupdate --images
@@ -200,11 +233,17 @@ redis@sha256:4c1a3e5d9f07  pinned by digest, not checked       used by cache
 3 newer, 1 could not be checked, 1 up to date
 ```
 
-The registry comes from the image name, so Docker Hub, `ghcr.io`, `quay.io`, `lscr.io`, `gcr.io`, `registry.k8s.io` and any other registry that lets anyone read public images all work. A tag is only compared with tags of the same shape, so `1.27.4-alpine3.24` is never told to move to a Debian based tag. Only the version a tag starts with counts as newer: `nvidia/cuda:12.4.1-runtime-ubuntu22.04` moves to a newer CUDA and keeps `ubuntu22.04` when that tag is out, and the same CUDA on a newer Ubuntu is not an upgrade. Some tags hold a second version, like netbox's `v4.1-3.0.2`, which is netbox 4.1 in version 3.0.2 of its image. Both versions count there, so a fix of the image alone, like `v4.5-3.4.0` to `v4.5-3.4.2`, is offered too. A new first number in either one counts as a new major version, so `v4.7-5.1.2` is offered as one. An Ubuntu LTS image, like `ubuntu:24.04`, is only compared with other LTS releases, so it is never told to move to `24.10`. When a new major version is out, you see both the newest in your current major and the newest overall. Tags that are not a version, like `latest`, `bookworm-slim` or `3-slim`, are checked by comparing your image with the one the registry has under that tag. The same is done for a version tag that is already the newest in its major version, which catches rebuilds of that version, like the security fixes `ubuntu:24.04` gets, even when a new major version is out. A tag that is a build of a branch at one commit, like grafana/loki's `main-9e3d262`, is checked the same way and marked as a development build, since no version tag holds that same image. Images you built yourself, or that need a password to read, show as "could not check". Containers pinned to an image by its digest, like `redis@sha256:...`, are listed at the end but not checked: a digest names one exact image, so there is never a newer one under it.
+Nothing is pulled or restarted. Rules for comparing tags:
 
-Next to each image you see the containers made from it, and their state if they are not running. A container that still runs an older copy of its image, from before your last pull, is pointed out so you can recreate it. Nothing is pulled or restarted.
+- Works with Docker Hub, `ghcr.io`, `quay.io`, `lscr.io`, `gcr.io`, `registry.k8s.io`, and any other public registry.
+- Compares only matching tag shapes (so `1.27.4-alpine3.24` never suggests a Debian tag).
+- Checks only the leading version (so `12.4.1-runtime-ubuntu22.04` looks for a newer CUDA on `ubuntu22.04`). For dual-version tags like `v4.1-3.0.2`, both versions count, and a bump to either major number counts as a new major version.
+- Compares Ubuntu LTS images (like `ubuntu:24.04`) only against other LTS releases.
+- Checks non-version tags (like `latest` or `bookworm-slim`) and tags that are already the latest in their major by comparing digests with the registry, catching rebuilds and security fixes. Commit/branch tags (like `main-9e3d262`) are marked as development builds.
+- Local or private images show as `could not check`. Digest-pinned images (`@sha256:...`) are listed at the end and skipped.
+- Lists which containers use each image, flags non-running states, and warns when a container is still running an older pulled copy.
 
-To also upgrade, use `--upgrade-images`. It asks before each upgrade, so from `cron` it does nothing unless you add `--yes`:
+### Upgrading images
 
 ```bash
 sudo sysupdate --upgrade-images
@@ -225,21 +264,16 @@ No container uses these. An upgrade removes the old image, d deletes it.
  ?  2/2 Upgrade python:3.12-slim-bookworm to 3.13-slim-bookworm? [y/N/d] d
 ```
 
-Each question about Docker Compose services names the compose files they came from, so you know which file is changed. They are upgraded with the same `docker compose` command you would run in that project:
+Each prompt names the Compose file that will be edited. It upgrades using the same `docker compose` command you would run in that project:
 
-- When a newer version is out in the same major, like 12.1.0 to 12.3.2, it changes the tag in the compose file, then pulls the image and recreates the services. If that fails, the tag is changed back and the old version started again. If the tag comes from a variable, like `image: netboxcommunity/netbox:${VERSION}`, the variable is changed instead: in the project's `.env` file if it is set there, or else its default in the compose file, like `${VERSION-v4.1-3.0.2}`. If the tag can't be found that way either, for example because the variable is only set in your shell, you are told to change it by hand.
-- When a newer image is out under the same tag, like `latest`, it pulls it and recreates the services. If the newer one does not start, the tag is put back on the image the services ran before, and they are started again with it.
-- When a new major version is out, like 12 to 13, it is done the same way. If there is also an upgrade in the same major, you pick which one you want. A new major version can need manual steps, so `--yes` never says yes to it.
+- **New version in the same major** (e.g. `12.1.0` → `12.3.2`): updates the tag in the compose file (or in `.env` / default syntax like `${VERSION-v4.1-3.0.2}` when a variable is used), pulls, and recreates the services. On failure, it restores the tag and restarts the old version. If the variable is only set in your shell, you are told to update it manually.
+- **New image under the same tag** (e.g. `latest`): pulls and recreates the services. If the new one fails to start, it restores the previous image under that tag and restarts.
+- **New major version** (e.g. `12` → `13`): handled the same way, except `--yes` never approves it. When a same-major upgrade also exists, you choose between them.
+- **Non-Compose containers**: skipped, since Docker cannot recreate them with the same flags.
+- **Cleanup**: after upgrading services, the old image is removed if unused and pulled from a registry (locally built images are kept).
+- **Unused images**: upgraded by pulling the new one and removing the old one. Answer `d` to only delete it (`--yes` never deletes). Leftover images that already have a newer version on disk are not offered for upgrade.
 
-Containers not started by Docker Compose are skipped, since Docker can't make them again with the same options.
-
-Once the services are upgraded, the image they ran before is removed if no container uses it anymore, so the next run does not offer to upgrade it again. `--revert` pulls it again by its digest. An image that was not pulled from a registry, like one built on this machine, is kept, since it can't be pulled again.
-
-An image no container uses is upgraded on its own: the newer one is pulled and the old one removed, so you are not left with both. If you don't need it anymore, answer `d` to only delete it. `--yes` never deletes one.
-
-An image no container uses that has a newer version already on this machine, like `homepage:v2.4.0` with `v2.9.1` here, is only left over, so it is not offered to upgrade. `--unused-images` offers to delete it.
-
-To delete the images no container uses, use `--unused-images`, on its own or with the options above. It lists them, after the upgrades if there are any, and asks before deleting each one. The ones the upgrades just asked about or pulled are left out. An image that a container's image is built on, with `FROM`, counts as used. An image that was not pulled from a registry, usually one built on this machine, is marked, since it can't be pulled again once deleted. `--yes` never deletes one.
+### Deleting unused images
 
 ```bash
 sudo sysupdate --unused-images
@@ -255,9 +289,11 @@ ghcr.io/gethomepage/homepage:v2.4.0  263MB, made 5 months ago, older than v2.9.1
  ?  2/2 Delete ghcr.io/gethomepage/homepage:v2.4.0 (263MB, made 5 months ago, older than v2.9.1, which is here)? [y/N] y
 ```
 
+Works alone or alongside the options above (it skips images already handled by upgrades). Parent images used in `FROM` count as used. Locally built images are flagged because they cannot be pulled again. `--yes` never deletes unused images.
+
 ## Going back
 
-If an upgrade breaks something, `--revert` puts back what the last run changed:
+If an upgrade breaks something, revert the last run:
 
 ```bash
 sudo sysupdate --revert
@@ -272,17 +308,17 @@ sudo sysupdate --revert
  ?  Put back lazygit 0.66.3 in /usr/local/bin/lazygit? [y/N] y
 ```
 
-Before it replaces something, each run keeps a copy of the old one in a folder of its own under `/var/lib/sysupdate/undo`. `--revert` asks before putting back each thing, and with `--yes` it puts back all of them. What is put back is removed from the folder, and the folder once it is empty, so running `--revert` again goes one run further back. What you say no to is kept.
+Each run saves rollback data under `/var/lib/sysupdate/undo`. `--revert` asks before restoring each part (or restores everything with `--yes`). Reverted items are removed from the undo folder; run `--revert` again to go one run further back.
 
-The copies take space, so only the last run's are kept: a run that changes something and goes fine removes the copies of the runs before it. After a run with problems, the run before it is kept too, since it may be the one to go back to, but no more than that. A run that changes nothing leaves them all alone.
+To save disk space, a successful run deletes older undo folders. After a failed run, the previous run's undo folder is also kept. A run that changes nothing leaves undo data untouched.
 
-What can be put back:
+What can be reverted:
 
-- System packages on Debian and Ubuntu that were upgraded or removed. Before the upgrade, a copy of each one is kept: from apt's cache if it is there, or downloaded, or rebuilt from the installed files with `dpkg-repack`. The package sources usually only list the newest version, so the old one often can't be downloaded anymore, which is why `dpkg-repack` is installed when it is missing. They are all put back at once, so packages that need each other's exact version, like `nginx` and `nginx-common`, go back together. Packages that were newly installed, like a new kernel, are left as they are. The next run upgrades them again, so to keep a package where it is, use `apt-mark hold`.
-- System packages on Fedora, RHEL and the like, by undoing the changes the run made with `dnf history undo` (or `yum`). For that, dnf needs the old versions from the package sources. RHEL, Rocky, Alma and the like keep them, but Fedora only keeps the newest, so there it usually fails, and says so.
-- GitHub tools, both the ones that were unpacked and put in place of the old program, and the ones that came from a `.deb`. A tool that was installed in `/usr/local/bin` next to the apt copy is removed.
-- sysupdate itself, after `--self`
-- Docker Compose services, after `--upgrade-images`: the tag is changed back in the compose file, or the `.env` file if it was set there, and the services are recreated with the exact image they ran before, even when the newer one came under the same tag, like `latest`. The files are not copied, since they can hold passwords, so only the tag is changed back and anything else you changed in them since is kept. If another service in the same files was already on the new tag before the upgrade, it is changed back too. The old image itself is not kept, only its digest, the exact name the registry knows it by, like `nginx@sha256:...`, and it is pulled again by that. The newer image the services ran is removed once no container uses it. A registry that deletes old images can't give it back, and an image you built yourself can't be pulled, so neither can be put back. Putting back an image does not undo changes the new version made to the data it keeps, like a database moving its files to a new format.
+- **Debian and Ubuntu packages**: upgraded or removed packages are saved beforehand (from apt's cache, downloaded, or rebuilt with `dpkg-repack`, which is installed if missing). Related packages are restored together. Newly installed packages (like a new kernel) stay. Use `apt-mark hold` to keep a reverted package from upgrading again.
+- **Fedora, RHEL, and derivatives**: uses `dnf history undo` (or `yum`). Usually works on RHEL/Rocky/Alma; often fails on Fedora because old package versions are removed from repos.
+- **GitHub tools**: restores unpacked binaries and `.deb` installs, and removes tools placed in `/usr/local/bin` next to an apt copy.
+- **sysupdate itself**: undoes `--self`.
+- **Docker Compose services**: changes only the tag back in the compose or `.env` file (keeping other edits and avoiding copying files that may hold secrets), then pulls the old image by its digest (`@sha256:...`) and removes the newer image once unused. Note that if another service in the same file already shared the new tag, it is changed back too. This cannot restore locally built images, digests deleted by the registry, or data migrations inside volumes.
 
 ## What it does
 
@@ -293,31 +329,22 @@ What can be put back:
 | Arch | `pacman -Syu` | orphan removal, `paccache -rk1` |
 | Any | `snap refresh`, `flatpak update` | disabled snap revisions, unused Flatpak runtimes, journal trim |
 | Your user | `rustup`, `choosenim`, `nimble`, `v`, `pyenv`, `uv` | Go build cache, unused uv cache, pip cache |
-| Docker | - | stopped containers, dangling images, unused networks, build cache, anonymous volumes, images no container uses |
+| Docker | - | stopped containers, dangling images, unused networks, build cache, anonymous volumes, unused images |
 
-On Debian, before upgrading, it shows a table of the packages that will change, with their old and new versions and download size, much like `nala` does. The ones that fix a security problem have a red dot. While they are upgraded, a progress bar shows instead of the hundreds of lines apt prints. Those are in the log, and warnings and errors still show. With no terminal, like from `cron`, there is no bar and all the lines are printed. If an earlier install was cut short, like by a power cut, apt refuses to do anything with "dpkg was interrupted". sysupdate then first runs `dpkg --configure -a` and `apt-get install -f` to finish it.
+- **Debian output and recovery**: shows a table of pending upgrades (marking security updates with a red dot) and a progress bar during interactive runs (full apt output goes to the log, and non-interactive runs print everything). If a previous install failed with `dpkg was interrupted`, it runs `dpkg --configure -a` and `apt-get install -f` first.
+- **Reboots**: if a reboot is needed, it asks when (`now`, `18:30`, `+30`, `+2 hours`, `tomorrow 04:00`, or press Enter to skip). Reboots are scheduled with `shutdown` (cancel with `shutdown -c`). Pass `--reboot WHEN` to reboot without asking; otherwise `--yes` and `cron` runs do not reboot.
+- **DKMS**: checks that DKMS modules (like NVIDIA drivers) are built for the newest kernel before you reboot.
 
-If a reboot is required afterwards, it says so and asks when to reboot. Pick now, in 5 minutes, in 1 hour or 03:00 at night, or type a time the way you would with `at`: `now`, `18:30`, `+30` (minutes), `+2 hours` or `tomorrow 04:00`. A time of day that has passed today means tomorrow. Press Enter to skip it. The reboot is scheduled with `shutdown`, so `shutdown -c` cancels it. With `--reboot WHEN` it does not ask and reboots at that time, which is how to let a `cron` run reboot. Without it, with `--yes` or from `cron`, it does not ask and does not reboot. If DKMS is installed, it also checks that every DKMS module (such as the NVIDIA driver) is built for the newest kernel, so you find out before rebooting instead of after.
+## Supported operating systems
 
-## Supported Operating Systems/Distros
-
-* Debian and its derivatives:
-  * Ubuntu
-  * Mint
-  * ZorinOS
-  * Pop!_OS
-  * Raspberry Pi OS
-  * etc...
+* Debian and its derivatives (Ubuntu, Mint, ZorinOS, Pop!_OS, Raspberry Pi OS, etc.)
 * Fedora
 * RedHat
 * CentOS
 * Oracle
 * Arch
 
-## Tested on
-
-Ubuntu, Mint and vanilla Debian.  
-**If you see your distro in the [supported list](#supported-operating-systems) but the script fails to work, please file a bug report.**
+If your distro is listed above and the script fails, please file a bug report.
 
 ## Contributing
 
