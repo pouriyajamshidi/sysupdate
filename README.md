@@ -303,7 +303,7 @@ sudo sysupdate --revert
   nginx                   1.24.0-2ubuntu7.21 → 1.24.0-2ubuntu7
   nginx-common            1.24.0-2ubuntu7.21 → 1.24.0-2ubuntu7
 
- ?  Put back these 2 package(s)? [y/N] y
+ ?  Put back 2 packages? [y/N] y
 
  ?  Put back lazygit 0.66.3 in /usr/local/bin/lazygit? [y/N] y
 ```

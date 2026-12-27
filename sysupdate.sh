@@ -256,7 +256,12 @@ in_words() {
         count=$(($1 / 60)) unit=minute
     fi
 
-    echo "$count $unit$( ((count == 1)) || echo s)"
+    plural "$count" "$unit"
+}
+
+# Prints how many there are of something, like "1 package" or "3 packages"
+plural() {
+    echo "$1 $2$( (($1 == 1)) || echo s)"
 }
 
 # Succeeds if the first version is newer than the second, like 1.10.0
@@ -611,7 +616,7 @@ summary() {
 # summary, like 3 "Docker image"
 note_change() {
     if (($1 > 0)); then
-        part_changed[sections]+="${part_changed[sections]:+, }$1 $2$( (($1 == 1)) || echo s)"
+        part_changed[sections]+="${part_changed[sections]:+, }$(plural "$1" "$2")"
     fi
 }
 
@@ -816,9 +821,9 @@ show_upgrades() {
 
     function show(group, title,   i, j, n, k, order, f, arrow, cut, dot) {
         if (!count[group]) return
-        printf "%s%s %d package(s)%s", bold, title, count[group], reset
+        printf "%s%s: %s%s", bold, title, packages(count[group]), reset
         if (fixes[group]) printf ", %s● %d for security%s", red bold, fixes[group], reset
-        print ":"
+        print ""
         # Sorts the rows of the group by name, since apt gives them in the
         # order it installs them
         n = 0
@@ -843,6 +848,10 @@ show_upgrades() {
         print ""
     }
 
+    function packages(count) {
+        return count (count == 1 ? " package" : " packages")
+    }
+
     # Where the new version starts to differ from the old one. If that is in
     # the middle of a number, it goes back to the start of it, so 2.11 to
     # 2.12 marks "12", not just "2". But 1.27 to 1.27.3 marks only ".3".
@@ -859,10 +868,10 @@ show_upgrades() {
             print "Everything is up to date"
             exit
         }
-        show("upgrade", "Upgrading")
-        show("install", "Installing")
-        show("remove", "Removing")
-        if (kept_count) printf "%sKept back %d package(s):%s%s\n\n", bold, kept_count, reset, kept
+        show("upgrade", "To upgrade")
+        show("install", "To install")
+        show("remove", "To remove")
+        if (kept_count) printf "%sKept back: %s%s\n %s\n\n", bold, packages(kept_count), reset, kept
         printf "%sDownload size:%s %s\n", bold, reset, total ? human(total) : "nothing, all in the cache"
     }
     ' <(printf '%s\n' "$files") <(printf '%s\n' "$dry_run")
@@ -912,7 +921,7 @@ remove_unused() {
 
     mapfile -t removing < <(LC_ALL=C apt-get -s autoremove --purge | awk '/^(Remv|Purg) / {print $2}')
     if ((${#removing[@]})); then
-        step "Keeping copies of ${#removing[@]} package(s) to be removed" save_debs "${removing[@]}"
+        step "Keeping copies of $(plural ${#removing[@]} package) to be removed" save_debs "${removing[@]}"
     fi
     clean "$label" apt_get autoremove --purge -y
 }
@@ -947,7 +956,7 @@ update_debian() {
     # "Inst name [old version] (...)" and "Remv name [old version]"
     mapfile -t changing < <(awk '/^Inst [^ ]+ \[|^Remv / {print $2}' <<<"$plan")
     if ((${#changing[@]})); then
-        step "Keeping copies of ${#changing[@]} package(s) for --revert" save_debs "${changing[@]}"
+        step "Keeping copies of $(plural ${#changing[@]} package) for --revert" save_debs "${changing[@]}"
     fi
 
     step "Upgrading packages" upgrade_debs "$(grep -cE '^(Inst|Remv) ' <<<"$plan")"
@@ -961,7 +970,7 @@ update_debian() {
         awk '$2 ~ /^rc/ {print $1}')
 
     if ((${#residual[@]})); then
-        clean "Purging leftover config of ${#residual[@]} package(s)" \
+        clean "Purging leftover config of $(plural ${#residual[@]} package)" \
             apt_get purge -y "${residual[@]}"
     fi
 }
@@ -1068,7 +1077,7 @@ save_debs() {
     mapfile -t missing < <(cat "$results"/* | sort)
     rm -rf "$results"
 
-    echo "Kept copies of $(($# - ${#missing[@]})) package(s) in $dir ($(size "$(du -s -B1 "$dir" | cut -f 1)") in all)"
+    echo "Kept copies of $(plural $(($# - ${#missing[@]})) package) in $dir ($(size "$(du -s -B1 "$dir" | cut -f 1)") in all)"
     if ((${#missing[@]})); then
         printf '%s\n' "${missing[@]}" >>"$dir/missing"
         warn "Could not keep a copy of ${missing[*]}, so --revert can't put them back"
@@ -1202,7 +1211,7 @@ update_arch() {
     mapfile -t orphans < <(pacman -Qtdq || true)
 
     if ((${#orphans[@]})); then
-        clean "Removing ${#orphans[@]} orphaned package(s)" \
+        clean "Removing $(plural ${#orphans[@]} "orphaned package")" \
             pacman -Rns --noconfirm "${orphans[@]}"
     fi
 
@@ -3188,8 +3197,8 @@ revert_debs() {
         warn "No copy was kept of $(paste -sd ' ' "$dir/missing"), so they can't be put back"
     fi
 
-    ask "Put back these ${#debs[@]} package(s)?" || return 0
-    if step "Putting back ${#debs[@]} package(s)" put_back_debs "$dir" "${debs[@]}"; then
+    ask "Put back $(plural ${#debs[@]} package)?" || return 0
+    if step "Putting back $(plural ${#debs[@]} package)" put_back_debs "$dir" "${debs[@]}"; then
         rm -rf "$dir"
     fi
 }
@@ -3446,7 +3455,7 @@ finished() {
     rest=" in $(duration $(($(uptime_seconds) - $1)))"
 
     if ((failures)); then
-        rest+=" with $failures problem$( ((failures == 1)) || echo s)"
+        rest+=" with $(plural "$failures" problem)"
     fi
     if ((freed_total)); then
         rest+=", freed $(size "$freed_total")"
