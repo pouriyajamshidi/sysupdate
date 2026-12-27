@@ -701,7 +701,9 @@ Settings:
   -u, --user USER   whose toolchains and caches to look after
                     (default: $SUDO_USER)
   -y, --yes         answer yes to every question, like when run from cron,
-                    except moving to a new major version
+                    except moving to a new major version, installing a
+                    GitHub tool that came from apt or dnf, and deleting
+                    unused Docker images
       --reboot WHEN if a reboot is required, reboot at WHEN without
                     asking, like now, 04:00, +30 or tomorrow 04:00
   -v, --version     show the version
