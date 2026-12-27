@@ -1148,8 +1148,9 @@ at_once() {
     local limit=$1 results=$2 command=$3 items=("${@:4}") i
 
     # An empty line keeps the bar from running into the step's heading,
-    # which is in the same color
-    ((on_terminal && ${#items[@]})) && echo
+    # which is in the same color. --list has no steps, and its parts start
+    # with an empty line already.
+    ((on_terminal && !list_only && ${#items[@]})) && echo
     for i in "${!items[@]}"; do
         "$command" "${items[i]}" >"$results/$i" &
 
@@ -1243,42 +1244,80 @@ update_system() {
 # changes nothing. apt's package lists are refreshed first, with a
 # progress bar instead of apt's own lines.
 list_packages() {
-    local plan status
+    local plan status out
 
     if have apt-get; then
-        # An empty line keeps the bar from running into the section's
-        # heading, which is in the same color
-        ((on_terminal)) && echo
         LC_ALL=C apt_update -qq -o APT::Status-Fd=1 2>&1 | apt_progress || return 1
         show_upgrades plan
     elif have dnf || have yum; then
         # check-update ends with 100 when there are updates
-        "$(rpm_manager)" -q check-update --refresh
+        out=$(LC_ALL=C "$(rpm_manager)" -q check-update --refresh)
         status=$?
-        if ((status == 0)); then
-            echo "Everything is up to date"
-        fi
-        ((status == 0 || status == 100))
+        ((status == 0 || status == 100)) || return 1
+        rpm_changes <<<"$out" | show_changes "To upgrade" package
     elif have pacman; then
         # checkupdates looks at fresh package lists without touching the
         # real ones, and ends with 2 when there are no updates. pacman -Qu
         # only knows the lists from the last sync, and ends with 1.
         if have checkupdates; then
-            checkupdates
+            out=$(checkupdates)
             status=$?
         else
             echo "From the package lists of the last sync, install pacman-contrib for fresh ones:"
-            pacman -Qu
+            out=$(pacman -Qu)
             status=$(($? == 1 ? 2 : $?))
         fi
-        if ((status == 2)); then
-            echo "Everything is up to date"
-        fi
-        ((status == 0 || status == 2))
+        ((status == 0 || status == 2)) || return 1
+        # Lines look like "curl 8.5.0-1 -> 8.6.0-1"
+        awk 'NF {print $1 "|" $2 "|" $4}' <<<"$out" | show_changes "To upgrade" package
     else
-        warn "No supported package manager found"
+        echo "No supported package manager found"
         return 1
     fi
+}
+
+# Turns the lines of dnf or yum check-update on stdin, like "curl.x86_64
+# 8.6.0-1.el9 baseos", into lines for show_changes. yum can break a long
+# line in two after the name. A list of obsolete packages can follow, which
+# is left out. Of a package with more than one version installed, like the
+# kernel, the newest one counts.
+rpm_changes() {
+    awk 'NR == FNR {sub(/^0:/, "", $2); old[$1] = $2; next}
+        /^Obsoleting/ {exit}
+        NF == 1 && $1 ~ /\.[a-z0-9_]+$/ {name = $1; next}
+        NF == 2 && name != "" {$0 = name " " $0}
+        {name = ""}
+        NF == 3 && $1 in old {
+            shown = $1
+            sub(/\.[^.]*$/, "", shown)
+            print shown "|" old[$1] "|" $2
+        }' <(rpm -qa --qf '%{NAME}.%{ARCH} %{EVR}\n' | sort -V) -
+}
+
+# Shows lines like "curl|8.5.0|8.6.0" from stdin, sorted, with the changed
+# part marked like in the upgrade table, under a title like
+# "To upgrade: 3 snaps"
+show_changes() {
+    local title=$1 kind=$2 lines line name old new name_width=0 old_width=0
+
+    mapfile -t lines < <(grep . | sort)
+    if ((${#lines[@]} == 0)); then
+        echo "Everything is up to date"
+        return 0
+    fi
+
+    for line in "${lines[@]}"; do
+        IFS='|' read -r name old new <<<"$line"
+        name_width=$((${#name} > name_width ? ${#name} : name_width))
+        old_width=$((${#old} > old_width ? ${#old} : old_width))
+    done
+
+    printf '%s%s: %s%s\n' "$bold" "$title" "$(plural ${#lines[@]} "$kind")" "$nocolor"
+    for line in "${lines[@]}"; do
+        IFS='|' read -r name old new <<<"$line"
+        printf '  %-*s  %-*s %s→%s %s\n' "$name_width" "$name" "$old_width" "$old" \
+            "$dim" "$nocolor" "$(mark_change "$old" "$new")"
+    done
 }
 
 # Turns apt's progress lines, like "dlstatus:7:42.8:Retrieving file 7 of
@@ -1324,16 +1363,22 @@ remove_disabled_snaps() {
         END {for (i = 1; i <= n; i++) if (name[i] in active) print name[i], revision[i]}')
 }
 
-# Shows the snaps that have a newer version out, for --list, sorted by
-# name under the heading line. With none, snap says so on its own.
+# Shows the snaps that have a newer version out, for --list. A new build
+# can have the same version, and then the revision is shown too.
 list_snaps() {
     local out
 
-    out=$(snap refresh --list) || return 1
-    if [[ -n $out ]]; then
-        head -n 1 <<<"$out"
-        tail -n +2 <<<"$out" | sort
+    if ! out=$(snap refresh --list 2>&1); then
+        echo "$out"
+        return 1
     fi
+
+    # Lines of both lists start with the name, version and revision. snap
+    # can print other things too, like that there are warnings to read.
+    awk 'NR == FNR {if (FNR > 1) {old[$1] = $2; rev[$1] = $3}; next}
+        $1 in old && $2 == old[$1] {print $1 "|" $2 " rev " rev[$1] "|" $2 " rev " $3; next}
+        $1 in old {print $1 "|" old[$1] "|" $2}' <(snap list) - <<<"$out" |
+        show_changes "To upgrade" snap
 }
 
 update_snaps() {
@@ -1346,12 +1391,27 @@ update_flatpaks() {
     clean "Removing unused flatpak runtimes" flatpak uninstall --unused -y
 }
 
-# Shows the flatpaks that have a newer version out, for --list, sorted
+# Shows the flatpaks that have a newer version out, for --list. Many don't
+# say their version, or have a new build of the same one, and then the
+# commit is shown too. The branch is shown if it is not stable, since more
+# than one of a runtime can be installed, like 23.08 and 24.08.
 list_flatpaks() {
     local out
 
-    out=$(flatpak remote-ls --updates --columns=application,version) || return 1
-    sort <<<"${out:-Everything is up to date}"
+    out=$(flatpak remote-ls --updates --columns=application,branch,version,commit) || return 1
+    awk -F '\t' '{id = $1 FS $2; commit = substr($4, 1, 12)}
+        NR == FNR {old[id] = $3; old_commit[id] = commit; next}
+        !(id in old) {next}
+        {
+            from = old[id]
+            to = $3
+            if (from == "" || to == "" || from == to) {
+                from = from (from == "" ? "" : " ") old_commit[id]
+                to = to (to == "" ? "" : " ") commit
+            }
+            print $1 ($2 == "stable" ? "" : " " $2) "|" from "|" to
+        }' <(flatpak list --columns=application,branch,version,active) - <<<"$out" |
+        show_changes "To upgrade" flatpak
 }
 
 user_run() {
@@ -3618,17 +3678,20 @@ list_updates() {
 
 list_packages_part() {
     section "System packages"
-    list_packages || failures=$((failures + 1))
+    echo
+    list_packages || problem "Could not check the system packages"
 }
 
 list_snaps_part() {
     section "Snaps"
-    list_snaps || failures=$((failures + 1))
+    echo
+    list_snaps || problem "Could not check the snaps"
 }
 
 list_flatpaks_part() {
     section "Flatpaks"
-    list_flatpaks || failures=$((failures + 1))
+    echo
+    list_flatpaks || problem "Could not check the flatpaks"
 }
 
 list_github_part() {
@@ -3637,12 +3700,14 @@ list_github_part() {
     if [[ -n $TARGET_USER ]]; then
         find_user
     fi
+    echo
     check_github_tools
 }
 
 list_docker_part() {
     section "Docker images"
     if docker_running; then
+        echo
         check_images
     fi
 }
