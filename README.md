@@ -300,8 +300,9 @@ sudo sysupdate --revert
 ```
 
 ```text
-  nginx                   1.24.0-2ubuntu7.21 → 1.24.0-2ubuntu7
-  nginx-common            1.24.0-2ubuntu7.21 → 1.24.0-2ubuntu7
+To put back: 2 packages
+  nginx         1.24.0-2ubuntu7.21 → 1.24.0-2ubuntu7
+  nginx-common  1.24.0-2ubuntu7.21 → 1.24.0-2ubuntu7
 
  ?  Put back 2 packages? [y/N] y
 

@@ -3249,9 +3249,8 @@ revert_debs() {
     for deb in "${debs[@]}"; do
         dpkg-deb -f "$deb" Package Version | cut -d ' ' -f 2 | paste -sd ' '
     done | while read -r name version; do
-        echo "$name $(dpkg-query -W -f '${Version}' "$name" 2>/dev/null || echo "(removed)") $version"
-    done | awk '{w = length($1) > w ? length($1) : w; n[NR] = $1; a[NR] = $2; b[NR] = $3}
-        END {for (i = 1; i <= NR; i++) printf "  %-*s  %s → %s\n", w, n[i], a[i], b[i]}'
+        echo "$name|$(dpkg-query -W -f '${Version}' "$name" 2>/dev/null || echo "(removed)")|$version"
+    done | show_changes "To put back" package
 
     if [[ -f $dir/missing ]]; then
         warn "No copy was kept of $(paste -sd ' ' "$dir/missing"), so they can't be put back"
