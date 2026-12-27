@@ -2552,7 +2552,7 @@ upgrade_project() {
     choose_upgrade tag "$name" "$action" "$major" " for ${services[*]} in $project (${file_list//,/, })" || return 0
 
     if [[ -n $tag ]] && ! set_image_tag "$name" "$tag" "$workdir/.env" "${files[@]}"; then
-        warn "Could not find $name in ${files[*]}, change it by hand"
+        problem "Could not find $name in ${files[*]}, change it by hand"
         return 0
     fi
 
@@ -3287,7 +3287,7 @@ revert_compose() {
         awk -F '|' -v p="$project" -v s="${services%% *}" '$6 == p && $7 == s' | head -n 1)
 
     if [[ -n $tag ]] && ! set_image_tag "${name%:*}:$tag" "${name##*:}" "$workdir/.env" "${files[@]}"; then
-        warn "Could not find ${name%:*}:$tag in ${files[*]}, change it back to $name by hand"
+        problem "Could not find ${name%:*}:$tag in ${files[*]}, change it back to $name by hand"
         return 0
     fi
 
