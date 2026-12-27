@@ -1478,7 +1478,7 @@ find_user() {
     user_home=$(getent passwd "$TARGET_USER" | cut -d: -f6)
 
     if [[ -z $user_home ]]; then
-        problem "no such user: $TARGET_USER"
+        problem "No such user: $TARGET_USER"
         return 1
     fi
 
@@ -1975,7 +1975,7 @@ docker_running() {
         return 0
     fi
 
-    problem "docker is not running"
+    problem "Docker is not running"
     return 1
 }
 
@@ -3893,7 +3893,7 @@ main() {
             exit 0
             ;;
         *)
-            echo "unknown option: $1" >&2
+            echo "Unknown option: $1" >&2
             usage >&2
             exit 1
             ;;
