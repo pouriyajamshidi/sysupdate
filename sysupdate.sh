@@ -56,6 +56,7 @@ if ((on_terminal)) && [[ -z ${NO_COLOR:-} ]]; then
     green=$(tput setaf 2)
     yellow=$(tput setaf 3)
     blue=$(tput setaf 4)
+    magenta=$(tput setaf 5)
     cyan=$(tput setaf 6)
     reverse=$(tput rev)
     nocolor=$(tput sgr0)
@@ -67,7 +68,7 @@ if ((on_terminal)) && [[ -z ${NO_COLOR:-} ]]; then
     fi
 else
     many_colors=0
-    bold="" dim="" red="" green="" yellow="" blue="" orange="" cyan="" reverse="" nocolor=""
+    bold="" dim="" red="" green="" yellow="" blue="" magenta="" orange="" cyan="" reverse="" nocolor=""
 fi
 
 # The title of the terminal's tab can be set, except on the plain console
@@ -158,7 +159,7 @@ line() {
 # the steps in it use that color too. The line ends with how far the run
 # is, like 2/9, which also shows in the title of the terminal's tab.
 section() {
-    local colors=("$blue" "$orange" "$cyan") count=""
+    local colors=("$blue" "$magenta" "$cyan") count=""
 
     section_color=${colors[sections % ${#colors[@]}]}
     sections=$((sections + 1))
@@ -174,15 +175,16 @@ section() {
     band "$section_color" " ${1^^} " "" "$count"
 }
 
-# Prints a line that is this many characters wide, in the given color. The
-# colors of the sections fade into the one next to them, from blue to cyan,
-# dark to light orange and cyan to green, if the terminal has enough colors.
+# Prints a line that is this many characters wide, in the given color. Each
+# color fades into the one next to it, blue to cyan, magenta to pink, dark to
+# light orange and cyan to green, if the terminal has enough colors.
 fade() {
     local color=$1 width=$2 shades=() i out=""
 
     if ((many_colors)); then
         case $color in
         "$blue") shades=(27 33 39 45 51) ;;
+        "$magenta") shades=(93 129 165 201 207) ;;
         "$orange") shades=(130 166 202 208) ;;
         "$cyan") shades=(37 43 49 48 47) ;;
         esac
@@ -1090,11 +1092,17 @@ save_deb() {
 
 # Shows how far a long loop has come, on one line that is drawn again in
 # place each time, like "━━━━━━━╸──────────────────────  25%  42/168  curl".
-# The filled part takes the color of the step it is in, and grows in half
-# steps. Only on a terminal. The log keeps only the last drawing of the line.
+# The filled part takes the color of the step it is in, but orange in the
+# magenta ones, and grows in half steps. Only on a terminal. The log keeps
+# only the last drawing of the line.
 progress() {
     local done=$1 total=$2 name=$3 width=30 half full tip="" empty name_width
+    local color=$section_color
     ((on_terminal)) || return 0
+
+    if [[ $color == "$magenta" ]]; then
+        color=$orange
+    fi
 
     # A shorter bar leaves room for long names on a normal 80 wide terminal
     if ((columns < 100)); then
@@ -1114,7 +1122,7 @@ progress() {
     printf -v empty '%*s' $((width - full - ${#tip})) ''
     # \e[K clears what is left of a longer name drawn before this one
     printf '\r%s%s%s%s%s %s%3d%%%s  %*d/%d  %s%.*s%s\e[K' \
-        "$(fade "$section_color" "$full")" "$section_color" "$tip" \
+        "$(fade "$color" "$full")" "$color" "$tip" \
         "$nocolor$dim" "${empty// /─}$nocolor" "$bold" $((done * 100 / total)) "$nocolor" \
         ${#total} "$done" "$total" "$dim" "$name_width" "$name" "$nocolor"
 }
@@ -3379,7 +3387,7 @@ header() {
 
     printf '%s╭%s╮%s\n' "$blue" "$(line $((line_width - 2)) ─)" "$nocolor"
     box_line "$title$gap$when" \
-        "$orange${bold}sysupdate$nocolor $dim$VERSION$nocolor on $bold$HOSTNAME$nocolor$gap$dim$when$nocolor"
+        "$magenta${bold}sysupdate$nocolor $dim$VERSION$nocolor on $bold$HOSTNAME$nocolor$gap$dim$when$nocolor"
     box_line "$facts"
     if [[ -n $last_run ]]; then
         box_line "$last_run" "$dim$last_run$nocolor"
