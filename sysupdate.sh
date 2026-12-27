@@ -2369,6 +2369,7 @@ check_images() {
     for ref in "${pinned[@]}"; do
         printf '%-*s  %s%s%s' "$width" "${ref:0:${#ref}-52}" "$dim" "$pinned_message" "$nocolor"
         image_containers "$ref" $((message_width - ${#pinned_message}))
+        messages+=("$pinned_message")
     done
 
     rm -rf "$results"
@@ -2408,15 +2409,15 @@ newer_first() {
 # Ends a list of GitHub tools or Docker images with how many there are of
 # each kind, like "4 newer, 1 could not be checked, 2 up to date"
 show_counts() {
-    local names=("" "newer" "could not be checked" "not installed" "up to date")
-    local counts=(0 0 0 0 0) message rank text=""
+    local names=("" "newer" "could not be checked" "not installed" "up to date" "pinned by digest")
+    local counts=(0 0 0 0 0 0) message rank text=""
 
     for message in "$@"; do
         rank=$(message_rank "$message")
         counts[rank]=$((counts[rank] + 1))
     done
 
-    for rank in 1 2 3 4; do
+    for rank in 1 2 3 4 5; do
         if ((counts[rank])); then
             text+="${text:+, }$(rank_color "$rank")${counts[rank]} ${names[rank]}$nocolor"
         fi
@@ -2427,10 +2428,11 @@ show_counts() {
 }
 
 # What a line about a GitHub tool or a Docker image says: 1 when a newer
-# one is out, 2 when it could not be checked, 3 when it is not installed
-# and 4 when it is up to date
+# one is out, 2 when it could not be checked, 3 when it is not installed,
+# 4 when it is up to date and 5 when it is pinned, so it was not checked
 message_rank() {
     case $1 in
+    "pinned by digest"*) echo 5 ;;
     "up to date"*) echo 4 ;;
     "not installed") echo 3 ;;
     "could not check"*) echo 2 ;;
@@ -2444,7 +2446,7 @@ message_color() {
 }
 
 rank_color() {
-    local colors=("" "$yellow" "$dim" "$dim" "$green")
+    local colors=("" "$yellow" "$dim" "$dim" "$green" "$dim")
 
     echo "${colors[$1]}"
 }

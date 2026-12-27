@@ -230,7 +230,7 @@ myapp:latest               could not check
 golang:1.27.4              up to date
 redis@sha256:4c1a3e5d9f07  pinned by digest, not checked       used by cache
 
-3 newer, 1 could not be checked, 1 up to date
+3 newer, 1 could not be checked, 1 up to date, 1 pinned by digest
 ```
 
 Nothing is pulled or restarted. Rules for comparing tags:
