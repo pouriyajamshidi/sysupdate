@@ -3165,7 +3165,7 @@ update_self() {
             step "Replacing sysupdate with the one on GitHub" replace_self "$new" "$path" &&
                 part_changed[sections]="replaced with the one on GitHub"
         fi
-    elif ask "Replace sysupdate $VERSION with the newer one on GitHub ($remote)?"; then
+    elif ask "Upgrade sysupdate from $VERSION to $remote?"; then
         step "Upgrading sysupdate to $remote" replace_self "$new" "$path" &&
             part_changed[sections]="$VERSION → $remote"
     fi
