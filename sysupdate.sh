@@ -444,25 +444,25 @@ step() {
     # where the step's output stops
     if ((failed)); then
         note_failure "$label failed"
-        echo
-        band "$red" " ✗ FAILED " " $label"
+        step_end "$took" "$red" "$red" " ✗ FAILED "
         return 1
     fi
 
-    step_done "$took"
+    step_end "$took" "$section_color" "$green" " ✓ DONE "
 }
 
-# Ends a step that went well with a line in the section's color, then how
-# long it took and a green DONE badge at the end, like:
+# Ends a step with a line in the first color, then how long it took and a
+# badge in the second color, like:
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 52s  ✓ DONE
-step_done() {
-    local rest badge=" ✓ DONE "
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ in 3s  ✗ FAILED
+step_end() {
+    local color=$2 badge_color=$3 badge=$4 rest
 
     rest=" in $(duration "$1") "
 
     printf '%s%s%s%s%s%s\n' \
-        "$(fade "$section_color" $((line_width - ${#rest} - ${#badge})))" \
-        "$section_color$bold" "$rest" "$nocolor$green$bold$reverse" "$badge" "$nocolor"
+        "$(fade "$color" $((line_width - ${#rest} - ${#badge})))" \
+        "$color$bold" "$rest" "$nocolor$badge_color$bold$reverse" "$badge" "$nocolor"
 }
 
 # Runs a noisy command with only its last line on the screen, next to a
