@@ -1434,16 +1434,17 @@ user_has() {
 
 # Updates a tool of the user with the given command, if they have it. The
 # third argument is the command that prints its version, if that can tell
-# what the update changed.
+# what the update changed. The fourth is the name to show next to the
+# version, if it is not the first word of that command.
 update_tool() {
-    user_has "$1" && step "$TARGET_USER: $2" run_update "$2" "${3:-}"
+    user_has "$1" && step "$TARGET_USER: $2" run_update "$2" "${3:-}" "${4:-}"
 }
 
 # Runs the update, then says what it changed, like "pyenv 2.9.0 → 2.9.1".
 # With no command for the version, it shows the last line of the update.
 # updated is the counter of update_user_tools.
 run_update() {
-    local command=$1 version=$2 name=${2%% *} before after
+    local command=$1 version=$2 name=${3:-${2%% *}} before after
 
     before=$(user_version "$version")
     live user_run "$command" || return 1
@@ -1490,11 +1491,16 @@ find_user() {
 
 update_user_tools() {
     local before=$steps updated=0
+    local nims=$user_home/.choosenim/toolchains
 
     update_tool rustup "rustup update" "rustc --version"
     update_tool choosenim "choosenim update self" "choosenim --version"
-    update_tool choosenim "choosenim update devel"
-    update_tool choosenim "choosenim update stable"
+    # The version of devel rarely changes, so its commit is looked at too.
+    # For stable it is the newest one here, since devel can be in use.
+    update_tool choosenim "choosenim update devel" \
+        "$nims/nim-#devel/bin/nim --version | awk '/Version/ {v = \$4} /git hash/ {print v, substr(\$3, 1, 7)}'" "nim devel"
+    update_tool choosenim "choosenim update stable" \
+        "ls $nims | grep -E '^nim-[0-9.]+\$' | sort -V | tail -n 1" "nim stable"
     update_tool nimble "nimble -y install nimble" "nimble --version"
     update_tool v "v up" "v version"
 
