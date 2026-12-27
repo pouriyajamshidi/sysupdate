@@ -440,7 +440,7 @@ step() {
 
     # The heading is in a colored band, like the section titles but with
     # no line after it, so each step is easy to spot
-    printf '\n%s ▸ %s %s\n' "$section_color$bold$reverse" "$label" "$nocolor"
+    printf '\n%s ▶ %s %s\n' "$section_color$bold$reverse" "$label" "$nocolor"
 
     "$@" || failed=1
     took=$(($(uptime_seconds) - started))

@@ -282,7 +282,7 @@ sudo sysupdate --unused-images
 ```
 
 ```text
- ▸ Looking for images no container uses
+ ▶ Looking for images no container uses
 backup:latest                        412MB, made 3 months ago, built here: can't be pulled again
 ghcr.io/gethomepage/homepage:v2.4.0  263MB, made 5 months ago, older than v2.9.1, which is here
 
