@@ -2092,7 +2092,7 @@ newer_tags() {
     elif [[ $same != "$tag" ]]; then
         printf '%s\n' "$tag → $same" "tag $same"
     elif [[ $newest != "$tag" ]]; then
-        printf '%s\n' "up to date ($newest also out)" "" "$newest"
+        printf '%s\n' "$tag → $newest, a new major version" "" "$newest"
     else
         return 1
     fi
@@ -2136,13 +2136,14 @@ check_image() {
             newer_tags "$image_tag" "$(grep -E "$shape" <<<"$tags" | ubuntu_lts_tags)")
 
         # A newer tag in our major, shown as "1.2 → 1.3"
-        if [[ -n $message && $message != "up to date"* ]]; then
+        if [[ -n $action ]]; then
             printf '%s\n' "$message" "$action" "$major"
             return 0
         fi
 
-        # Or only a new major, shown as "up to date (2.0 also out)"
-        note=${message#up to date}
+        # Or only a new major, shown as "1.2 → 2.0, a new major version",
+        # unless the image we have was rebuilt or can't be checked
+        note=${major:+ ($major also out)}
     fi
 
     # Tags like grafana/loki's main-9e3d262 are a build of a branch at one
@@ -2156,7 +2157,7 @@ check_image() {
     if [[ -z $remote ]]; then
         message="could not check$note"
     elif grep -qF "$remote" < <(docker image inspect --format '{{join .RepoDigests " "}}' "$1"); then
-        message="up to date$note"
+        message=${message:-up to date$note}
     else
         message="newer image out under the same tag$note"
         action=pull
