@@ -281,8 +281,11 @@ same_major() {
 # returns 2. What d does has to be said before the question. An answer given
 # to ask_all counts here too.
 ask() {
-    local other=${2-} question answer
+    local other=${2-} choices="y or n" question answer
 
+    if [[ -n $other ]]; then
+        choices="y, n or d"
+    fi
     question="$(question_mark) $1 [y/N${other:+/d}]"
 
     # A no to all needs no line for each one
@@ -315,7 +318,7 @@ ask() {
         n | no | '') return 1 ;;
         d) [[ -n $other ]] && return 2 ;;
         esac
-        question="    Please type y or n${other:+ or d}:"
+        question="    Please type $choices:"
     done
     return 1
 }
@@ -324,6 +327,7 @@ ask() {
 # answer each one. Gets how many follow, the question, and what a third
 # answer, d, does, if there is one. Enter means to ask each one. The answer,
 # y, n, d or empty, goes in answer_all, which a loop that asks makes its own.
+# The first question that follows comes right under this one.
 ask_all() {
     local count=$1 other=${3-} question answer
 
@@ -333,6 +337,7 @@ ask_all() {
     fi
 
     question_gap
+    no_gap=1
     question="$(question_mark) $2 [y/n${other:+/d}, Enter to ask each]"
     while read -rp "$question " answer; do
         case ${answer,,} in
@@ -363,9 +368,7 @@ question_mark() {
 # own no_gap, and step sets it back to 0, since its output comes between.
 question_gap() {
     ((no_gap)) || echo
-    if [[ -n $question_number ]]; then
-        no_gap=1
-    fi
+    no_gap=$((${#question_number} > 0))
 }
 
 # Upgrades that ask before each one are skipped when there is no one to
@@ -385,7 +388,7 @@ can_ask_each() {
 # does, like "delete it", that one can be picked too, and returns 3. A yes
 # to ask_all is the same as 1.
 pick() {
-    local other=${4-} choices="1/2/N" question answer
+    local other=${4-} choices="1/2/N" words="1, 2 or n" question answer
 
     if [[ $answer_all == n ]]; then
         return 0
@@ -395,7 +398,7 @@ pick() {
     printf '%s %s\n    1) %s\n    2) %s\n' "$(question_mark)" "$1" "$2" "$3"
     if [[ -n $other ]]; then
         printf '    d) %s\n' "$other"
-        choices="1/2/d/N"
+        choices="1/2/N/d" words="1, 2, n or d"
     fi
 
     if ((assume_yes)); then
@@ -422,7 +425,7 @@ pick() {
         n | no | '') return 0 ;;
         d) [[ -n $other ]] && return 3 ;;
         esac
-        question="    Please type 1, 2${other:+, d} or n:"
+        question="    Please type $words:"
     done
     return 0
 }
@@ -1823,7 +1826,7 @@ upgrade_github_tools() {
             major=""
             same_major "$version" "$latest" || major=", a new major version,"
             if ((assume_yes)); then
-                echo
+                question_gap
                 echo "Not installing $command $latest from GitHub: it came from $from, and --yes never changes that"
                 continue
             fi
@@ -1836,7 +1839,7 @@ upgrade_github_tools() {
         if same_major "$version" "$latest"; then
             ask "Upgrade $command from $version to $latest?" || continue
         elif ((assume_yes)); then
-            echo
+            question_gap
             echo "Not upgrading $command to $latest: --yes never says yes to a new major version"
             continue
         else
@@ -2587,6 +2590,7 @@ choose_upgrade() {
     elif [[ $action == pull ]]; then
         ask "Pull the newer $name$where?" "$other" || return
     elif ((assume_yes)); then
+        question_gap
         echo "Not upgrading $name to $major$where: --yes never says yes to a new major version"
         return 1
     else
@@ -2796,7 +2800,7 @@ compose_run() {
 # is given.
 upgrade_images() {
     local upgrade name action major projects project skipped container unused=()
-    local count answer_all
+    local count answer_all no_gap=0
 
     if ((${#image_upgrades[@]} == 0)); then
         return 0
