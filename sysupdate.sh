@@ -1367,6 +1367,7 @@ update_tool() {
 
 # Runs the update, then says what it changed, like "pyenv 2.9.0 → 2.9.1".
 # With no command for the version, it shows the last line of the update.
+# updated is the counter of update_user_tools.
 run_update() {
     local command=$1 version=$2 name=${2%% *} before after
 
@@ -1382,6 +1383,7 @@ run_update() {
         echo "$name $after, the same as before"
     else
         echo "$name $before → $(mark_change "$before" "$after")"
+        updated=$((updated + 1))
     fi
 }
 
@@ -1413,7 +1415,7 @@ find_user() {
 }
 
 update_user_tools() {
-    local before=$steps
+    local before=$steps updated=0
 
     update_tool rustup "rustup update" "rustc --version"
     update_tool choosenim "choosenim update self" "choosenim --version"
@@ -1438,6 +1440,7 @@ update_user_tools() {
     if ((steps == before)); then
         echo "No toolchains found for $TARGET_USER"
     fi
+    note_change "$updated" toolchain
 }
 
 # Only cleans what is safe to lose: the go build cache is rebuilt as needed,
@@ -3080,10 +3083,12 @@ update_self() {
         # One of them was changed without a new version, like a copy
         # changed by hand, and there is no telling which one is newer
         if ask "Replace sysupdate $VERSION with the one on GitHub, which is also $remote but not the same?"; then
-            step "Replacing sysupdate with the one on GitHub" replace_self "$new" "$path"
+            step "Replacing sysupdate with the one on GitHub" replace_self "$new" "$path" &&
+                part_changed[sections]="replaced with the one on GitHub"
         fi
     elif ask "Replace sysupdate $VERSION with the newer one on GitHub ($remote)?"; then
-        step "Upgrading sysupdate to $remote" replace_self "$new" "$path"
+        step "Upgrading sysupdate to $remote" replace_self "$new" "$path" &&
+            part_changed[sections]="$VERSION → $remote"
     fi
 
     rm -f "$new"
