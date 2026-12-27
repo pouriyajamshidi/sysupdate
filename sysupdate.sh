@@ -1507,6 +1507,7 @@ update_user_tools() {
     fi
 
     if ((steps == before)); then
+        echo
         echo "No toolchains found for $TARGET_USER"
     fi
     note_change "$updated" toolchain
@@ -1523,6 +1524,7 @@ clean_user_caches() {
     clean_tool pip "pip cache purge"
 
     if ((steps == before)); then
+        echo
         echo "No go, uv or pip found for $TARGET_USER"
     fi
 }
@@ -3130,6 +3132,7 @@ update_self() {
 
     path=$(readlink -f "$0")
     if [[ -e ${path%/*}/.git ]]; then
+        echo
         echo "Not updating $path: it is in a git checkout, use git pull"
         return 0
     fi
@@ -3143,10 +3146,12 @@ update_self() {
     remote=$(sed -n 's/^VERSION=//p' "$new")
 
     if cmp -s "$new" "$path"; then
+        echo
         echo "sysupdate is up to date ($VERSION)"
     elif [[ -z $remote ]]; then
         problem "What $SELF_URL sent is not sysupdate"
     elif version_newer "$VERSION" "$remote"; then
+        echo
         echo "This copy ($VERSION) is newer than the one on GitHub ($remote), so it is kept"
     elif [[ $remote == "$VERSION" ]]; then
         # One of them was changed without a new version, like a copy
@@ -3201,6 +3206,7 @@ revert() {
     fi
 
     section "Revert"
+    echo
     echo "Putting back what the run of ${run##*/} changed"
 
     if [[ -d $run/packages ]]; then
@@ -3620,6 +3626,7 @@ github_part() {
         step "Looking for newer GitHub releases" check_github_tools
         upgrade_github_tools
     else
+        echo
         echo "No list of tools at $GITHUB_LIST, see --help"
     fi
 }
