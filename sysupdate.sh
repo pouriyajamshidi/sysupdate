@@ -1092,7 +1092,8 @@ progress() {
     local done=$1 total=$2 name=$3 width=30 half full tip="" empty name_width
     ((on_terminal)) || return 0
 
-    if ((columns < 60)); then
+    # A shorter bar leaves room for long names on a normal 80 wide terminal
+    if ((columns < 100)); then
         width=20
     fi
     half=$((done * width * 2 / total))
@@ -1101,18 +1102,17 @@ progress() {
         tip=╸
     fi
 
-    # The name gets what is left of the terminal's width, up to 40, so
-    # the line never wraps, which would break drawing it again in place
+    # The name is only cut if the terminal has no room for it, since a line
+    # that wraps can't be drawn again in place
     name_width=$((columns - width - 11 - 2 * ${#total}))
-    name_width=$((name_width > 40 ? 40 : name_width < 0 ? 0 : name_width))
+    name_width=$((name_width < 0 ? 0 : name_width))
 
     printf -v empty '%*s' $((width - full - ${#tip})) ''
-    # The name is cut or padded to the same length, so a short name
-    # covers all of a long one drawn before it
-    printf '\r%s%s%s%s%s %s%3d%%%s  %*d/%d  %s%-*.*s%s' \
+    # \e[K clears what is left of a longer name drawn before this one
+    printf '\r%s%s%s%s%s %s%3d%%%s  %*d/%d  %s%.*s%s\e[K' \
         "$(fade "$section_color" "$full")" "$section_color" "$tip" \
         "$nocolor$dim" "${empty// /─}$nocolor" "$bold" $((done * 100 / total)) "$nocolor" \
-        ${#total} "$done" "$total" "$dim" "$name_width" "$name_width" "$name" "$nocolor"
+        ${#total} "$done" "$total" "$dim" "$name_width" "$name" "$nocolor"
 }
 
 # Runs the command once for each of the given items, up to `limit` at the
