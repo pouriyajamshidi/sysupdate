@@ -573,7 +573,7 @@ free_space() {
 # failed. Parts that took no time are dim, and the ones that took a minute
 # or more are bold. How long each step took is at the end of the step. Like:
 #    ✓  System packages ···· 9m 2s  130 packages, freed 389MB
-#    ✗  Docker ··············· 21s  Removing unused networks failed
+#    ✗  Docker ··············· 21s  Deleting unused networks failed
 summary() {
     local i name took dots mark style notes
 
@@ -1980,16 +1980,16 @@ docker_running() {
 }
 
 prune_docker() {
-    if ask "Remove stopped containers, dangling images, unused networks and the build cache?"; then
+    if ask "Delete stopped containers, dangling images, unused networks and the build cache?"; then
         prune_images=1
-        clean "Removing stopped containers" docker container prune -f
-        clean "Removing dangling images" docker image prune -f
-        clean "Removing unused networks" docker network prune -f
+        clean "Deleting stopped containers" docker container prune -f
+        clean "Deleting dangling images" docker image prune -f
+        clean "Deleting unused networks" docker network prune -f
         clean "Trimming the build cache" docker builder prune -f
     fi
 
-    if ((clean_docker_volumes)) && keeps_named_volumes && ask "Remove unused anonymous volumes?"; then
-        clean "Removing unused anonymous volumes" docker volume prune -f
+    if ((clean_docker_volumes)) && keeps_named_volumes && ask "Delete unused anonymous volumes?"; then
+        clean "Deleting unused anonymous volumes" docker volume prune -f
     fi
 }
 
@@ -2005,7 +2005,7 @@ keeps_named_volumes() {
         return 0
     fi
 
-    warn "Not removing unused volumes: Docker older than 23.0 would delete named ones too"
+    warn "Not deleting unused volumes: Docker older than 23.0 would delete named ones too"
     return 1
 }
 
@@ -2708,9 +2708,9 @@ remove_replaced_image() {
     fi
 
     if [[ $(image_id "$name") == "$old_id" ]]; then
-        clean "Removing $name, no container uses it now" docker rmi "$name"
+        clean "Deleting $name, no container uses it now" docker rmi "$name"
     elif [[ $(docker image inspect --format '{{len .RepoTags}}' "$old_id" 2>/dev/null) == 0 ]]; then
-        clean "Removing the untagged copy of $name" docker rmi "$old_id"
+        clean "Deleting the old copy of $name" docker rmi "$old_id"
     fi
 }
 
@@ -2866,7 +2866,7 @@ upgrade_unused_images() {
     fi
 
     echo
-    echo "No container uses these. An upgrade removes the old image, d deletes it."
+    echo "No container uses these. An upgrade deletes the old image, d only deletes it."
     ask_all "${#left[@]}" "Upgrade all, but ask about new major versions? d deletes all." "delete it"
     for upgrade in "${left[@]}"; do
         IFS='|' read -r name action major <<<"$upgrade"
@@ -2901,9 +2901,9 @@ upgrade_unused_image() {
     upgraded_images[$name]=1
 
     if [[ -n $tag ]]; then
-        clean "Removing $name" docker rmi "$name"
+        clean "Deleting $name" docker rmi "$name"
     elif [[ $(docker image inspect --format '{{len .RepoTags}}' "$old_id" 2>/dev/null) == 0 ]]; then
-        clean "Removing the old copy of $name" docker rmi "$old_id"
+        clean "Deleting the old copy of $name" docker rmi "$old_id"
     fi
 }
 
@@ -3663,7 +3663,7 @@ docker_part() {
     # old one behind with no tag. The prune above ran too early to
     # catch it, so if it was allowed, do it again.
     if ((prune_images)) && [[ -n $(docker images -qf dangling=true) ]]; then
-        clean "Removing images the upgrades left behind" docker image prune -f
+        clean "Deleting images the upgrades left behind" docker image prune -f
     fi
 }
 

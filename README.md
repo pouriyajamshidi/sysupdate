@@ -258,7 +258,7 @@ sudo sysupdate --upgrade-images
 
  ?  Pull the newer debian:bookworm-slim for builder in tools (/opt/tools/compose.yml)? [y/N] y
 
-No container uses these. An upgrade removes the old image, d deletes it.
+No container uses these. An upgrade deletes the old image, d only deletes it.
  ?  Upgrade all, but ask about new major versions? d deletes all. [y/n/d, Enter to ask each]
  ?  1/2 Upgrade grafana/loki:3.7.8 to 3.7.11? [y/N/d] n
  ?  2/2 Upgrade python:3.12-slim-bookworm to 3.13-slim-bookworm? [y/N/d] d
