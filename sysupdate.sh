@@ -214,9 +214,11 @@ band() {
         "$bold" "$end" "$nocolor"
 }
 
-# Turns bytes into something like 512B, 4.0KB or 1.2GB
+# Turns bytes into something like 512B, 4.0KB, 12MB or 1.2GB, counted in
+# 1000s like apt and Docker do. The upgrade table does the same in awk.
+# Newer versions of numfmt write a small k.
 size() {
-    numfmt --to=iec --round=nearest --suffix=B "$1"
+    numfmt --to=si --round=nearest --suffix=B "$1" | tr k K
 }
 
 # Seconds since the machine started. Unlike $SECONDS, this does not jump
@@ -535,7 +537,7 @@ clean() {
     status=$?
     freed=$(($(free_space) - before))
 
-    if ((freed >= 1024 * 1024)); then
+    if ((freed >= 1000 * 1000)); then
         part_freed[sections]=$((${part_freed[sections]:-0} + freed))
         freed_total=$((freed_total + freed))
     fi
@@ -757,11 +759,12 @@ show_upgrades() {
     files=$(apt-get --print-uris -qq full-upgrade) || return 1
 
     awk -v bold="$bold" -v dim="$dim" -v green="$green" -v red="$red" -v reset="$nocolor" '
-    function human(bytes) {
+    # Like size() does it
+    function human(bytes,   units, i) {
         if (bytes == "") return ""
-        if (bytes >= 1e9) return sprintf("%.1f GB", bytes / 1e9)
-        if (bytes >= 1e6) return sprintf("%.1f MB", bytes / 1e6)
-        return sprintf("%d KB", (bytes + 999) / 1000)
+        split("B KB MB GB", units, " ")
+        for (i = 1; bytes >= 999.5 && i < 4; i++) bytes /= 1000
+        return sprintf(i > 1 && bytes < 9.95 ? "%.1f%s" : "%.0f%s", bytes, units[i])
     }
 
     # Files look like: url name_version_arch.deb size hash
@@ -1065,7 +1068,7 @@ save_debs() {
     mapfile -t missing < <(cat "$results"/* | sort)
     rm -rf "$results"
 
-    echo "Kept copies of $(($# - ${#missing[@]})) package(s) in $dir ($(du -sh "$dir" | cut -f 1) in all)"
+    echo "Kept copies of $(($# - ${#missing[@]})) package(s) in $dir ($(size "$(du -s -B1 "$dir" | cut -f 1)") in all)"
     if ((${#missing[@]})); then
         printf '%s\n' "${missing[@]}" >>"$dir/missing"
         warn "Could not keep a copy of ${missing[*]}, so --revert can't put them back"
