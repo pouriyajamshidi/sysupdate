@@ -3198,7 +3198,7 @@ replace_self() {
 # put back is removed from the run's folder, and so is the folder once it
 # is empty, so the next --revert goes one run further back.
 revert() {
-    local started run file
+    local started run file when
     started=$(uptime_seconds)
 
     header
@@ -3212,7 +3212,9 @@ revert() {
 
     section "Revert"
     echo
-    echo "Putting back what the run of ${run##*/} changed"
+    # Its folder is named like 2026-09-12_04-00-13
+    when=${run##*/}
+    echo "Putting back what the run of ${when:0:10} ${when:11:2}:${when:14:2} changed"
 
     if [[ -d $run/packages ]]; then
         revert_debs "$run/packages"
