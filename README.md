@@ -224,8 +224,8 @@ sudo sysupdate --images
 
 ```text
 curlimages/curl:8.22.0     8.22.0 → 8.23.0
-grafana/grafana:12.1.0     12.1.0 → 12.3.2 (13.0.1 also out)   used by grafana
 debian:bookworm-slim       newer image out under the same tag  used by builder (exited, older copy: recreate it)
+grafana/grafana:12.1.0     12.1.0 → 12.3.2 (13.0.1 also out)   used by grafana
 myapp:latest               could not check
 golang:1.27.4              up to date
 redis@sha256:4c1a3e5d9f07  pinned by digest, not checked       used by cache
