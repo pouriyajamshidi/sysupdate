@@ -56,14 +56,18 @@ if ((on_terminal)) && [[ -z ${NO_COLOR:-} ]]; then
     green=$(tput setaf 2)
     yellow=$(tput setaf 3)
     blue=$(tput setaf 4)
-    magenta=$(tput setaf 5)
     cyan=$(tput setaf 6)
     reverse=$(tput rev)
     nocolor=$(tput sgr0)
     many_colors=$(($(tput colors 2>/dev/null || echo 0) >= 256))
+    # Yellow is the closest one if the terminal has only a few colors
+    orange=$yellow
+    if ((many_colors)); then
+        orange=$(tput setaf 166)
+    fi
 else
     many_colors=0
-    bold="" dim="" red="" green="" yellow="" blue="" magenta="" cyan="" reverse="" nocolor=""
+    bold="" dim="" red="" green="" yellow="" blue="" orange="" cyan="" reverse="" nocolor=""
 fi
 
 # The title of the terminal's tab can be set, except on the plain console
@@ -154,7 +158,7 @@ line() {
 # the steps in it use that color too. The line ends with how far the run
 # is, like 2/9, which also shows in the title of the terminal's tab.
 section() {
-    local colors=("$blue" "$magenta" "$cyan") count=""
+    local colors=("$blue" "$orange" "$cyan") count=""
 
     section_color=${colors[sections % ${#colors[@]}]}
     sections=$((sections + 1))
@@ -172,14 +176,14 @@ section() {
 
 # Prints a line that is this many characters wide, in the given color. The
 # colors of the sections fade into the one next to them, from blue to cyan,
-# magenta to pink and cyan to green, if the terminal has enough colors.
+# dark to light orange and cyan to green, if the terminal has enough colors.
 fade() {
     local color=$1 width=$2 shades=() i out=""
 
     if ((many_colors)); then
         case $color in
         "$blue") shades=(27 33 39 45 51) ;;
-        "$magenta") shades=(93 129 165 201 207) ;;
+        "$orange") shades=(130 166 202 208) ;;
         "$cyan") shades=(37 43 49 48 47) ;;
         esac
     fi
@@ -3375,7 +3379,7 @@ header() {
 
     printf '%s╭%s╮%s\n' "$blue" "$(line $((line_width - 2)) ─)" "$nocolor"
     box_line "$title$gap$when" \
-        "$magenta${bold}sysupdate$nocolor $dim$VERSION$nocolor on $bold$HOSTNAME$nocolor$gap$dim$when$nocolor"
+        "$orange${bold}sysupdate$nocolor $dim$VERSION$nocolor on $bold$HOSTNAME$nocolor$gap$dim$when$nocolor"
     box_line "$facts"
     if [[ -n $last_run ]]; then
         box_line "$last_run" "$dim$last_run$nocolor"
