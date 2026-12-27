@@ -2987,11 +2987,12 @@ remove_unused_images() {
     fi
 
     if ((assume_yes)); then
-        echo "Not deleting them: --yes never deletes an image no container uses"
+        echo
+        echo "Not deleting unused images: --yes never deletes an image no container uses"
         return 0
     fi
     if [[ ! -t 0 ]]; then
-        echo "Not deleting them: there is no terminal to ask before each one"
+        warn "Not deleting unused images: there is no terminal to ask before each one"
         return 0
     fi
 
