@@ -1168,7 +1168,7 @@ progress() {
 # progress bar counts the ones that are done, since nothing else shows
 # until then.
 at_once() {
-    local limit=$1 results=$2 command=$3 items=("${@:4}") i
+    local limit=$1 results=$2 command=$3 items=("${@:4}") i running=() names=()
 
     # An empty line keeps the bar from running into the step's heading,
     # which is in the same color. --list has no steps, and its parts start
@@ -1176,24 +1176,32 @@ at_once() {
     ((on_terminal && !list_only && ${#items[@]})) && echo
     for i in "${!items[@]}"; do
         "$command" "${items[i]}" >"$results/$i" &
+        names[$!]=${items[i]%% *}
+        show_running
 
-        while (($(jobs -rp | wc -l) >= limit)); do
+        while ((${#running[@]} >= limit)); do
             wait -n
+            show_running
         done
-        progress $((i + 1 - $(jobs -rp | wc -l))) ${#items[@]} "${items[i]%% *}"
     done
 
     # The last ones still running
-    while (($(jobs -rp | wc -l))); do
+    while ((${#running[@]})); do
         wait -n
-        progress $((${#items[@]} - $(jobs -rp | wc -l))) ${#items[@]} ""
+        show_running
     done
     wait
 
     if ((on_terminal && ${#items[@]})); then
-        progress ${#items[@]} ${#items[@]} ""
         printf '\n\n'
     fi
+}
+
+# Finds which ones at_once is still running, and draws its bar with the
+# name of the first of them, or with no name once all are done
+show_running() {
+    read -rd '' -a running <<<"$(jobs -rp)"
+    progress $((i + 1 - ${#running[@]})) ${#items[@]} "${names[${running[0]:-0}]:-}"
 }
 
 # dnf and yum keep a history of what they change, and can undo each
