@@ -55,20 +55,19 @@ if ((on_terminal)) && [[ -z ${NO_COLOR:-} ]]; then
     red=$(tput setaf 1)
     green=$(tput setaf 2)
     yellow=$(tput setaf 3)
-    blue=$(tput setaf 4)
-    magenta=$(tput setaf 5)
     cyan=$(tput setaf 6)
     reverse=$(tput rev)
     nocolor=$(tput sgr0)
     many_colors=$(($(tput colors 2>/dev/null || echo 0) >= 256))
-    # Yellow is the closest one if the terminal has only a few colors
-    orange=$yellow
+    # The headings, lines and progress bars are forest green, or the normal
+    # green if the terminal has only a few colors
+    main_color=$green
     if ((many_colors)); then
-        orange=$(tput setaf 166)
+        main_color=$(tput setaf 34)
     fi
 else
     many_colors=0
-    bold="" dim="" red="" green="" yellow="" blue="" magenta="" orange="" cyan="" reverse="" nocolor=""
+    bold="" dim="" red="" green="" yellow="" cyan="" reverse="" nocolor="" main_color=""
 fi
 
 # The title of the terminal's tab can be set, except on the plain console
@@ -88,7 +87,6 @@ list_only=0
 undo_run=""
 update_sysupdate=0
 sections=0
-section_color=$cyan
 user_home=""
 last_line=""
 user_bin=""
@@ -155,13 +153,11 @@ line() {
 }
 
 # Starts a new part of the run with its title in a colored band, so it is
-# easy to see where each part begins. Each part gets the next color, and
-# the steps in it use that color too. The line ends with how far the run
-# is, like 2/9, which also shows in the title of the terminal's tab.
+# easy to see where each part begins. The line ends with how far the run is,
+# like 2/9, which also shows in the title of the terminal's tab.
 section() {
-    local colors=("$blue" "$magenta" "$cyan") count=""
+    local count=""
 
-    section_color=${colors[sections % ${#colors[@]}]}
     sections=$((sections + 1))
     part_names[sections]=$1
     # The summary comes after the parts of the run, so it is not counted
@@ -172,25 +168,16 @@ section() {
         printf '\e]0;sysupdate%s: %s\a' "$count" "$1"
     fi
     echo
-    band "$section_color" " ${1^^} " "" "$count"
+    band "$main_color" " ${1^^} " "" "$count"
 }
 
-# Prints a line that is this many characters wide, in the given color. Each
-# color fades into the one next to it, blue to cyan, magenta to pink, dark to
-# light orange and cyan to green, if the terminal has enough colors.
+# Prints a line that is this many characters wide, in the given color. The
+# main color fades from forest green to lime, if the terminal has enough
+# colors.
 fade() {
-    local color=$1 width=$2 shades=() i out=""
+    local color=$1 width=$2 shades=(28 34 70 112 154) i out=""
 
-    if ((many_colors)); then
-        case $color in
-        "$blue") shades=(27 33 39 45 51) ;;
-        "$magenta") shades=(93 129 165 201 207) ;;
-        "$orange") shades=(130 166 202 208) ;;
-        "$cyan") shades=(37 43 49 48 47) ;;
-        esac
-    fi
-
-    if ((${#shades[@]} == 0)); then
+    if ((!many_colors)) || [[ $color != "$main_color" ]]; then
         printf '%s%s%s' "$color" "$(line "$width")" "$nocolor"
         return
     fi
@@ -440,7 +427,7 @@ step() {
 
     # The heading is in a colored band, like the section titles but with
     # no line after it, so each step is easy to spot
-    printf '\n%s ▶ %s %s\n' "$section_color$bold$reverse" "$label" "$nocolor"
+    printf '\n%s ▶ %s %s\n' "$main_color$bold$reverse" "$label" "$nocolor"
 
     "$@" || failed=1
     took=$(($(uptime_seconds) - started))
@@ -456,7 +443,7 @@ step() {
         return 1
     fi
 
-    step_end "$took" "$section_color" "$green" " ✓ DONE "
+    step_end "$took" "$main_color" "$green" " ✓ DONE "
 }
 
 # Ends a step with a line in the first color, then how long it took and a
@@ -520,7 +507,7 @@ spinner() {
             read -r -t 0 && continue
         fi
 
-        printf '\r%s%s%s %6s  %s%s%*s%s' "$section_color$bold" "${frames[i % 10]}" "$nocolor" \
+        printf '\r%s%s%s %6s  %s%s%*s%s' "$main_color$bold" "${frames[i % 10]}" "$nocolor" \
             "$(duration $(($(uptime_seconds) - started)))" "$dim" "$text" $((width - ${#text})) "" "$nocolor"
         i=$((i + 1))
     done
@@ -1127,26 +1114,21 @@ save_deb() {
 
 # Shows how far a long loop has come, on one line that is drawn again in
 # place each time, like "━━━━━━━╸──────────────────────  25%  42/168  curl".
-# The filled part takes the color of the step it is in, but orange in the
-# magenta ones, and grows in half steps. Only on a terminal. The log keeps
+# The filled part grows in half steps. Only on a terminal. The log keeps
 # only the last drawing of the line.
 progress() {
-    local done=$1 total=$2 name=$3 width=30 half full tip="" empty name_width
-    local color=$section_color
+    local done=$1 total=$2 name=$3 width=30 half filled bar empty name_width
     ((on_terminal)) || return 0
-
-    if [[ $color == "$magenta" ]]; then
-        color=$orange
-    fi
 
     # A shorter bar leaves room for long names on a normal 80 wide terminal
     if ((columns < 100)); then
         width=20
     fi
     half=$((done * width * 2 / total))
-    full=$((half / 2))
+    filled=$(((half + 1) / 2))
+    bar=$(fade "$main_color" "$filled")
     if ((half % 2)); then
-        tip=╸
+        bar=${bar/%━"$nocolor"/╸$nocolor}
     fi
 
     # The name is only cut if the terminal has no room for it, since a line
@@ -1154,11 +1136,10 @@ progress() {
     name_width=$((columns - width - 11 - 2 * ${#total}))
     name_width=$((name_width < 0 ? 0 : name_width))
 
-    printf -v empty '%*s' $((width - full - ${#tip})) ''
+    printf -v empty '%*s' $((width - filled)) ''
     # \e[K clears what is left of a longer name drawn before this one
-    printf '\r%s%s%s%s%s %s%3d%%%s  %*d/%d  %s%.*s%s\e[K' \
-        "$(fade "$color" "$full")" "$color" "$tip" \
-        "$nocolor$dim" "${empty// /─}$nocolor" "$bold" $((done * 100 / total)) "$nocolor" \
+    printf '\r%s%s%s %s%3d%%%s  %*d/%d  %s%.*s%s\e[K' \
+        "$bar" "$dim" "${empty// /─}$nocolor" "$bold" $((done * 100 / total)) "$nocolor" \
         ${#total} "$done" "$total" "$dim" "$name_width" "$name" "$nocolor"
 }
 
@@ -3513,9 +3494,9 @@ header() {
     gap=$((line_width - 4 - ${#title} - ${#when}))
     printf -v gap '%*s' $((gap > 1 ? gap : 1)) ""
 
-    printf '%s╭%s╮%s\n' "$blue" "$(line $((line_width - 2)) ─)" "$nocolor"
+    printf '%s╭%s╮%s\n' "$main_color" "$(line $((line_width - 2)) ─)" "$nocolor"
     box_line "$title$gap$when" \
-        "$magenta${bold}sysupdate$nocolor $dim$VERSION$nocolor on $bold$HOSTNAME$nocolor$gap$dim$when$nocolor"
+        "$main_color${bold}sysupdate$nocolor $dim$VERSION$nocolor on $bold$HOSTNAME$nocolor$gap$dim$when$nocolor"
     box_line "$facts"
     if [[ -n $last_run ]]; then
         box_line "$last_run" "$dim$last_run$nocolor"
@@ -3536,12 +3517,12 @@ signature() {
 
     width=$((line_width - 6 - ${#address}))
     if ((width < 0)); then
-        printf '%s╰%s╯%s\n' "$blue" "$(line $((line_width - 2)) ─)" "$nocolor"
+        printf '%s╰%s╯%s\n' "$main_color" "$(line $((line_width - 2)) ─)" "$nocolor"
     elif ((width < ${#by})); then
-        printf '%s╰%s %s %s─╯%s\n' "$blue" "$(line $((width + 1)) ─)" "$link" "$blue" "$nocolor"
+        printf '%s╰%s %s %s─╯%s\n' "$main_color" "$(line $((width + 1)) ─)" "$link" "$main_color" "$nocolor"
     else
-        printf '%s╰─ %sby %s %s%s %s %s─╯%s\n' "$blue" "$nocolor$dim" "$nocolor$bold$AUTHOR$nocolor" \
-            "$blue" "$(line $((width + 1 - ${#by})) ─)" "$link" "$blue" "$nocolor"
+        printf '%s╰─ %sby %s %s%s %s %s─╯%s\n' "$main_color" "$nocolor$dim" "$nocolor$bold$AUTHOR$nocolor" \
+            "$main_color" "$(line $((width + 1 - ${#by})) ─)" "$link" "$main_color" "$nocolor"
     fi
 }
 
@@ -3554,7 +3535,7 @@ box_line() {
         text=${text:0:width}
         colored=$text
     fi
-    printf '%s│%s %s%*s %s│%s\n' "$blue" "$nocolor" "$colored" $((width - ${#text})) "" "$blue" "$nocolor"
+    printf '%s│%s %s%*s %s│%s\n' "$main_color" "$nocolor" "$colored" $((width - ${#text})) "" "$main_color" "$nocolor"
 }
 
 # Ends the run with a green or red FINISHED band, with how long it took,
