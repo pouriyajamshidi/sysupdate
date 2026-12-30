@@ -1394,8 +1394,34 @@ list_snaps() {
 }
 
 update_snaps() {
-    step "Refreshing snaps" snap refresh
+    step "Refreshing snaps" refresh_snaps
     remove_disabled_snaps
+}
+
+# snap says nothing until it is done when its output also goes to the log,
+# so on a terminal what it is working on is asked twice a second, like
+# "Download snap "firefox" (7500) from channel "latest/stable" (45.20%)",
+# and shown next to a spinner
+refresh_snaps() {
+    local out pid status=0
+
+    if ((!on_terminal)); then
+        snap refresh
+        return
+    fi
+
+    out=$(mktemp)
+    snap refresh >"$out" 2>&1 &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+        LC_ALL=C snap tasks --last=refresh 2>/dev/null | sed -nE 's/^Doing .*  -  +//p' | head -n 1
+        sleep 0.5
+    done | spinner
+    wait "$pid" || status=1
+
+    cat "$out"
+    rm -f "$out"
+    return "$status"
 }
 
 update_flatpaks() {
