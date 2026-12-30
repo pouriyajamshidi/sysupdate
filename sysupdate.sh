@@ -986,7 +986,7 @@ update_debian() {
 # lines are shown too.
 upgrade_debs() {
     local total=$1 out status=0
-    local show='^([WE]: |Waiting for |Fetched |[0-9]+ upgraded, )'
+    local show='^(Get:|[WE]: |Waiting for |Fetched |[0-9]+ upgraded, )'
 
     if ((!on_terminal || !total)); then
         apt_get full-upgrade -y
@@ -1014,24 +1014,42 @@ upgrade_debs() {
 # percent, so that is turned into a number of packages. It never says 100
 # for the install, so the bar is filled at the end if there was no error.
 # The totals are shown last, and other lines right away.
+#
+# While downloading, the name comes from the line apt prints just after the
+# progress line, so the bar is drawn again then. Such a line looks like one
+# of these, the second from a source with no parts like "noble/main":
+#   Get:7 http://archive.ubuntu.com/ubuntu noble/main amd64 curl amd64 8.5.0-2 [227 kB]
+#   Get:8 https://example.com/deb ./ kubectl 1.28.2-1.1 [10.3 MB]
 upgrade_progress() {
     local total=$1 line kind="" last="" name on_bar=0 failed=0 totals=()
+    local count=0 downloading=Downloading
     local status='^(dl|pm)status:([^:]*)(:[a-z0-9]+)?:([0-9]+)[.,]?[0-9]*:(.*)$'
+    # A name, maybe a CPU, a version and a size
+    local package=' ([a-z0-9][a-z0-9+.-]*)( [a-z0-9-]+)? [0-9][^ ]* \['
 
     while IFS= read -r line; do
         if [[ $line =~ $status ]]; then
             kind=${BASH_REMATCH[1]}
-            name=downloading
+            count=$((BASH_REMATCH[4] * total / 100))
+            name=$downloading
             if [[ $kind == pm ]]; then
                 # Like "Unpacking curl", without the " (amd64)"
                 name=${BASH_REMATCH[5]% (*}
+            elif ((count == total)); then
+                name=Downloaded
             fi
             if ((on_bar)) && [[ $kind != "$last" ]]; then
                 echo
             fi
-            progress $((BASH_REMATCH[4] * total / 100)) "$total" "$name"
+            progress "$count" "$total" "$name"
             last=$kind
             on_bar=1
+        elif [[ $line == Get:* ]]; then
+            if [[ $last == dl && $line =~ $package ]] && ((count < total)); then
+                downloading="Downloading ${BASH_REMATCH[1]}"
+                progress "$count" "$total" "$downloading"
+                on_bar=1
+            fi
         elif [[ $line == "Fetched "* || $line =~ ^[0-9]+\ upgraded ]]; then
             totals+=("$line")
         elif [[ $line != pm*:* && $line != dlstatus:* ]]; then
