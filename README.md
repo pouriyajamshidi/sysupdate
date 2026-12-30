@@ -200,7 +200,7 @@ lazygit  up to date (0.67.0)
 How it works:
 
 - **Finding tools**: searches your user folders (like `~/.local/bin`) first, then system folders. Only the first match is managed; extra copies are listed below it. Versions are read with `--version`, `-V`, or `version`.
-- **Picking downloads**: chooses a file for Linux and your CPU (skipping checksums and source code). Tools from a `.deb` or `.rpm` get the same package type. If none exists (like `shellcheck`), it offers to install the release binary into `/usr/local/bin` while leaving the apt/dnf copy in place (`--yes` never does this).
+- **Picking downloads**: chooses a file for Linux and your CPU (skipping checksums and source code). Tools from a `.deb` or `.rpm` get the same package type. If none exists (like `shellcheck`), it offers to install the release binary into `/usr/local/bin` while leaving the apt/dnf copy in place (`--yes` never does this). A tool that is already in `/usr/local` is upgraded where it is.
 - **Multiple matches**: the shortest filename wins (usually the plain build, like `gnu` over `musl`). Add a regex pattern in column 3 to pick a specific build (column 2 must also be set).
 - **Safety**: verifies sha256 checksums when provided (and aborts if a checksum file exists but fails to download). Archives are unpacked and the new binary must report the new version before replacing the old one, keeping its owner and permissions. Tools in your home folder are only ever run as you, not root.
 - **Prompts and cron**: asks before each upgrade. With `--yes`, it skips new major versions and apt/dnf replacements.

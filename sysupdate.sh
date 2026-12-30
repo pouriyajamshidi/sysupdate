@@ -1658,8 +1658,10 @@ check_github_tool() {
             sums=$(printf '%s\n' "${release[@]:1}" | checksums_url "$url")
 
             # A tool from apt or dnf whose release has only a plain file
-            # is not put over the packaged one, but next to it
-            if [[ $kind != file && -n $url && $url != *.$kind ]]; then
+            # is not put over the packaged one, but next to it. A distro's own
+            # packages put nothing in /usr/local, so a tool there came from
+            # a downloaded one, like hugo's .deb, and is upgraded in place.
+            if [[ $kind != file && -n $url && $url != *.$kind && $path != /usr/local/* ]]; then
                 from=$(package_manager "$kind")
                 message+=" (came from $from, newer release on GitHub)"
             fi
